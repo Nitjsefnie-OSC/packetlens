@@ -129,6 +129,15 @@ TEST_CASE("CLI rejects unknown options and missing option values", "[cli]") {
     }
 }
 
+TEST_CASE("CLI reports each option mistake once, with the right message", "[cli]") {
+    check_invalid_argument({"-i"}, "option -i requires a value");
+    check_invalid_argument({"--interface"}, "option -i requires a value");
+    check_invalid_argument({"-r"}, "option -r requires a value");
+    check_invalid_argument({"-c"}, "option -c requires a value");
+    check_invalid_argument({"--unknown"}, "unknown option: --unknown");
+    check_invalid_argument({"-z"}, "unknown option: -z");
+}
+
 TEST_CASE("CLI accepts packet count boundaries", "[cli]") {
     CHECK(parse({"-i", "lo", "-c", "0"}).packet_count == 0);
     CHECK(parse({"-i", "lo", "-c", "1"}).packet_count == 1);

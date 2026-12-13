@@ -22,6 +22,9 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
 
     // GNU getopt needs zero to reset its internal cursor as well as argv indexing.
     optind = 0;
+    // Silence getopt's own diagnostics: the parser reports each mistake once,
+    // with a message that names the option.
+    opterr = 0;
 
     const option longOptions[] = {
         {"interface", required_argument, nullptr, 'i'},
@@ -37,7 +40,7 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
         {nullptr,     0,                 nullptr,  0}
     };
 
-    constexpr const char* shortOptions = "i:r:f:o:c:jqvhV";
+    constexpr const char* shortOptions = ":i:r:f:o:c:jqvhV";
 
     while (true) {
         const int option = getopt_long(
@@ -87,15 +90,20 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
         case 'V':
             options.showVersion = true;
             break;
+        case ':':
+            throw std::invalid_argument(
+                "option -" + std::string(1, static_cast<char>(optopt)) + " requires a value"
+            );
         case '?':
             if (optopt != 0) {
                 throw std::invalid_argument(
-                    "invalid option: -" + std::string(1, static_cast<char>(optopt))
+                    "unknown option: -" + std::string(1, static_cast<char>(optopt))
                 );
             }
 
+            // Unknown long option: getopt leaves optind past the offending token.
             throw std::invalid_argument(
-                "invalid command-line argument"
+                "unknown option: " + std::string(argv[optind - 1])
             );
         }
     }
