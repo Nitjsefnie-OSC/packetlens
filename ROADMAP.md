@@ -28,9 +28,9 @@ Steps 1–7 lead to 1.0 and should be done in order. Steps 8–10 can be done in
 - [x] Test the program end to end (#2).
 - [x] Build shared code once as `packetlens_core` (#3).
 - [x] Move the packet loop into `process()` (#4).
-- [ ] Exit with an error when writing output fails (#5).
-- [ ] Do not capture packets from other interfaces before `bind` (#6).
-- [ ] Use the TCP constant in the TCP header length check (#7).
+- [x] Exit with an error when writing output fails (#5).
+- [x] Do not capture packets from other interfaces before `bind` (#6).
+- [x] Use the TCP constant in the TCP header length check (#7).
 
 **Done when** these issues are closed and 0.2 is tagged.
 
