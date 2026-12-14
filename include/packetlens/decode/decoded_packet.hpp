@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <variant>
 
 namespace packetlens {
     enum class NetworkProtocol {
@@ -63,8 +64,8 @@ namespace packetlens {
         std::optional<EthernetInfo> ethernet;
         std::optional<IPv4Info> ipv4;
 
-        std::optional<TcpInfo> tcp;
-        std::optional<UdpInfo> udp;
+        /// Holds std::monostate when no TCP or UDP header was decoded.
+        std::variant<std::monostate, TcpInfo, UdpInfo> transport;
 
         NetworkProtocol network_protocol{NetworkProtocol::Unknown};
         TransportProtocol transport_protocol{TransportProtocol::None};

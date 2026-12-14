@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <variant>
 
 namespace {
 using namespace packetlens;
@@ -56,6 +57,18 @@ RawFrame udp(std::size_t payload_size = 4) {
 }
 
 DecodedPacket decode(const RawFrame& frame) { return Decoder{}.decode(frame); }
+
+bool has_tcp(const DecodedPacket& packet) {
+    return std::holds_alternative<TcpInfo>(packet.transport);
+}
+
+bool has_udp(const DecodedPacket& packet) {
+    return std::holds_alternative<UdpInfo>(packet.transport);
+}
+
+bool has_no_transport(const DecodedPacket& packet) {
+    return std::holds_alternative<std::monostate>(packet.transport);
+}
 }
 
 TEST_CASE("Decoder rejects every truncated Ethernet header", "[decoder][ethernet]") {
@@ -67,8 +80,7 @@ TEST_CASE("Decoder rejects every truncated Ethernet header", "[decoder][ethernet
         CHECK_FALSE(packet.valid);
         CHECK_FALSE(packet.ethernet);
         CHECK_FALSE(packet.ipv4);
-        CHECK_FALSE(packet.tcp);
-        CHECK_FALSE(packet.udp);
+        CHECK(has_no_transport(packet));
         CHECK(packet.network_protocol == NetworkProtocol::Unknown);
         CHECK(packet.transport_protocol == TransportProtocol::None);
     }
@@ -88,8 +100,7 @@ TEST_CASE("Decoder reads Ethernet addresses and classifies EtherTypes", "[decode
                               type == 0x0806 ? NetworkProtocol::ARP : NetworkProtocol::Unknown;
         CHECK(packet.network_protocol == expected);
         CHECK_FALSE(packet.ipv4);
-        CHECK_FALSE(packet.tcp);
-        CHECK_FALSE(packet.udp);
+        CHECK(has_no_transport(packet));
     }
 }
 
@@ -102,14 +113,14 @@ TEST_CASE("Decoder reads IPv4 and TCP fields in network byte order", "[decoder][
     CHECK(packet.ipv4->protocol == 6);
     CHECK(packet.ipv4->header_length == 20);
     CHECK(packet.ipv4->total_length == 40);
-    REQUIRE(packet.tcp);
+    REQUIRE(has_tcp(packet));
     CHECK(packet.transport_protocol == TransportProtocol::TCP);
-    CHECK(packet.tcp->source_port == 49153);
-    CHECK(packet.tcp->destination_port == 443);
-    CHECK(packet.tcp->sequence_number == 0x89abcdefu);
-    CHECK(packet.tcp->acknowledgment_number == 0xfedcba98u);
-    CHECK(packet.tcp->header_length == 20);
-    CHECK_FALSE(packet.udp);
+    CHECK(std::get<TcpInfo>(packet.transport).source_port == 49153);
+    CHECK(std::get<TcpInfo>(packet.transport).destination_port == 443);
+    CHECK(std::get<TcpInfo>(packet.transport).sequence_number == 0x89abcdefu);
+    CHECK(std::get<TcpInfo>(packet.transport).acknowledgment_number == 0xfedcba98u);
+    CHECK(std::get<TcpInfo>(packet.transport).header_length == 20);
+    CHECK_FALSE(has_udp(packet));
 }
 
 TEST_CASE("Decoder respects IPv4 and TCP options", "[decoder][ipv4][tcp]") {
@@ -119,10 +130,10 @@ TEST_CASE("Decoder respects IPv4 and TCP options", "[decoder][ipv4][tcp]") {
             const auto packet = decode(tcp(ip_length, tcp_length));
             REQUIRE(packet.ipv4);
             CHECK(packet.ipv4->header_length == ip_length);
-            REQUIRE(packet.tcp);
-            CHECK(packet.tcp->header_length == tcp_length);
-            CHECK(packet.tcp->source_port == 49153);
-            CHECK(packet.tcp->sequence_number == 0x89abcdefu);
+            REQUIRE(has_tcp(packet));
+            CHECK(std::get<TcpInfo>(packet.transport).header_length == tcp_length);
+            CHECK(std::get<TcpInfo>(packet.transport).source_port == 49153);
+            CHECK(std::get<TcpInfo>(packet.transport).sequence_number == 0x89abcdefu);
         }
     }
 }
@@ -135,7 +146,7 @@ TEST_CASE("Decoder rejects truncated IPv4 headers", "[decoder][ipv4]") {
         const auto packet = decode(frame);
         CHECK(packet.valid); // valid describes only the outer Ethernet header.
         CHECK_FALSE(packet.ipv4);
-        CHECK_FALSE(packet.tcp);
+        CHECK_FALSE(has_tcp(packet));
     }
 }
 
@@ -149,8 +160,7 @@ TEST_CASE("Decoder rejects malformed IPv4 lengths and versions", "[decoder][ipv4
     const auto packet = decode(frame);
     CHECK(packet.valid);
     CHECK_FALSE(packet.ipv4);
-    CHECK_FALSE(packet.tcp);
-    CHECK_FALSE(packet.udp);
+    CHECK(has_no_transport(packet));
 }
 
 TEST_CASE("Decoder rejects truncated TCP headers", "[decoder][tcp]") {
@@ -158,7 +168,7 @@ TEST_CASE("Decoder rejects truncated TCP headers", "[decoder][tcp]") {
         CAPTURE(length);
         const auto packet = decode(ipv4(6, length));
         REQUIRE(packet.ipv4);
-        CHECK_FALSE(packet.tcp);
+        CHECK_FALSE(has_tcp(packet));
         CHECK(packet.transport_protocol == TransportProtocol::None);
     }
 }
@@ -170,7 +180,7 @@ TEST_CASE("Decoder rejects invalid TCP data offsets", "[decoder][tcp]") {
         frame.data[46] = static_cast<std::uint8_t>(offset);
         const auto packet = decode(frame);
         REQUIRE(packet.ipv4);
-        CHECK_FALSE(packet.tcp);
+        CHECK_FALSE(has_tcp(packet));
     }
 }
 
@@ -178,12 +188,12 @@ TEST_CASE("Decoder reads UDP headers with and without payload", "[decoder][udp]"
     for (const auto payload_length : {0u, 4u, 64u}) {
         CAPTURE(payload_length);
         const auto packet = decode(udp(payload_length));
-        REQUIRE(packet.udp);
+        REQUIRE(has_udp(packet));
         CHECK(packet.transport_protocol == TransportProtocol::UDP);
-        CHECK(packet.udp->source_port == 5353);
-        CHECK(packet.udp->destination_port == 43981);
-        CHECK(packet.udp->length == 8 + payload_length);
-        CHECK_FALSE(packet.tcp);
+        CHECK(std::get<UdpInfo>(packet.transport).source_port == 5353);
+        CHECK(std::get<UdpInfo>(packet.transport).destination_port == 43981);
+        CHECK(std::get<UdpInfo>(packet.transport).length == 8 + payload_length);
+        CHECK_FALSE(has_tcp(packet));
     }
 }
 
@@ -192,7 +202,7 @@ TEST_CASE("Decoder rejects truncated UDP headers", "[decoder][udp]") {
         CAPTURE(length);
         const auto packet = decode(ipv4(17, length));
         REQUIRE(packet.ipv4);
-        CHECK_FALSE(packet.udp);
+        CHECK_FALSE(has_udp(packet));
         CHECK(packet.transport_protocol == TransportProtocol::None);
     }
 }
@@ -202,7 +212,7 @@ TEST_CASE("Decoder rejects invalid UDP lengths", "[decoder][udp]") {
         CAPTURE(length);
         auto frame = udp();
         write16(frame, 38, static_cast<std::uint16_t>(length));
-        CHECK_FALSE(decode(frame).udp);
+        CHECK_FALSE(has_udp(decode(frame)));
     }
 }
 
@@ -210,19 +220,19 @@ TEST_CASE("Ethernet padding cannot supply missing transport bytes", "[decoder][i
     SECTION("TCP header outside IPv4 total length") {
         auto frame = tcp();
         write16(frame, 16, 20);
-        CHECK_FALSE(decode(frame).tcp);
+        CHECK_FALSE(has_tcp(decode(frame)));
     }
     SECTION("UDP payload outside IPv4 total length") {
         auto frame = udp();
         write16(frame, 16, 28);
-        CHECK_FALSE(decode(frame).udp);
+        CHECK_FALSE(has_udp(decode(frame)));
     }
     SECTION("padding after a complete datagram is ignored") {
         auto frame = udp();
         frame.data.resize(100, 0xff);
         const auto packet = decode(frame);
-        REQUIRE(packet.udp);
-        CHECK(packet.udp->length == 12);
+        REQUIRE(has_udp(packet));
+        CHECK(std::get<UdpInfo>(packet.transport).length == 12);
     }
 }
 
@@ -234,8 +244,7 @@ TEST_CASE("Decoder does not interpret non-initial fragments as transport headers
             write16(frame, 20, static_cast<std::uint16_t>(flags_offset));
             const auto packet = decode(frame);
             REQUIRE(packet.ipv4);
-            CHECK_FALSE(packet.tcp);
-            CHECK_FALSE(packet.udp);
+            CHECK(has_no_transport(packet));
             CHECK(packet.transport_protocol == TransportProtocol::None);
         }
     }
@@ -247,27 +256,27 @@ TEST_CASE("Decoder reads transport headers from initial IPv4 fragments", "[decod
         frame.data.resize(14 + 20 + 24);
         write16(frame, 16, 44);
         write16(frame, 20, 0x2000);
-        REQUIRE(decode(frame).tcp);
+        REQUIRE(has_tcp(decode(frame)));
     }
     SECTION("UDP length describes the whole datagram rather than this fragment") {
         auto frame = udp(8); // 16 fragment payload bytes, a multiple of eight.
         write16(frame, 20, 0x2000);
         write16(frame, 38, 32);
         const auto packet = decode(frame);
-        REQUIRE(packet.udp);
-        CHECK(packet.udp->length == 32);
+        REQUIRE(has_udp(packet));
+        CHECK(std::get<UdpInfo>(packet.transport).length == 32);
         CHECK(packet.transport_protocol == TransportProtocol::UDP);
     }
     SECTION("MF does not make an undersized UDP length valid") {
         auto frame = udp(8);
         write16(frame, 20, 0x2000);
         write16(frame, 38, 7);
-        CHECK_FALSE(decode(frame).udp);
+        CHECK_FALSE(has_udp(decode(frame)));
     }
     SECTION("DF flag does not prevent ordinary decoding") {
         auto frame = udp();
         write16(frame, 20, 0x4000);
-        REQUIRE(decode(frame).udp);
+        REQUIRE(has_udp(decode(frame)));
     }
 }
 
@@ -280,12 +289,11 @@ TEST_CASE("Decoder has no state between calls and does not mutate input", "[deco
     Decoder decoder;
     const auto frame = tcp();
     const auto original = frame.data;
-    REQUIRE(decoder.decode(frame).tcp);
+    REQUIRE(has_tcp(decoder.decode(frame)));
     CHECK(frame.data == original);
     const auto packet = decoder.decode(RawFrame{});
     CHECK_FALSE(packet.valid);
     CHECK_FALSE(packet.ethernet);
     CHECK_FALSE(packet.ipv4);
-    CHECK_FALSE(packet.tcp);
-    CHECK_FALSE(packet.udp);
+    CHECK(has_no_transport(packet));
 }

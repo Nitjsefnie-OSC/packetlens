@@ -13,7 +13,7 @@ TEST_CASE("Formatter prints UDP endpoints and payload length in UTC", "[formatte
     packet.ipv4 = IPv4Info{};
     packet.ipv4->source = {192, 0, 2, 1};
     packet.ipv4->destination = {198, 51, 100, 2};
-    packet.udp = UdpInfo{40001, 9000, 25};
+    packet.transport = UdpInfo{40001, 9000, 25};
     CHECK(TextFormatter::format(frame, packet) ==
           "22:13:20.100000 IP 192.0.2.1.40001 > 198.51.100.2.9000: UDP, length 17");
 }
@@ -26,7 +26,7 @@ TEST_CASE("Formatter prints TCP unsigned sequence numbers", "[formatter]") {
     packet.ipv4 = IPv4Info{};
     packet.ipv4->source = {192, 0, 2, 1};
     packet.ipv4->destination = {198, 51, 100, 2};
-    packet.tcp = TcpInfo{49153, 443, 0xffffffffu, 0x80000000u, 20};
+    packet.transport = TcpInfo{49153, 443, 0xffffffffu, 0x80000000u, 20};
     CHECK(TextFormatter::format(frame, packet) ==
           "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 4294967295, ack 2147483648");
 }
