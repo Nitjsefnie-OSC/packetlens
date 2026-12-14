@@ -6,8 +6,11 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <string>
 
+using packetlens::NetworkProtocol;
 using packetlens::TextFormatter;
+using packetlens::TransportProtocol;
 
 namespace {
     std::string format_ipv4(const std::array<std::uint8_t, 4>& address) {
@@ -68,11 +71,23 @@ std::string TextFormatter::format(const RawFrame& frame, const DecodedPacket& pa
             );
         }
 
+        const auto protocol = packet.transport_protocol == TransportProtocol::ICMP
+            ? std::string("ICMP")
+            : fmt::format("proto {}", ip.protocol);
+
         return fmt::format(
-            "{} IP {} > {}: proto {}, length {}",
+            "{} IP {} > {}: {}, length {}",
             time, source, destination,
-            ip.protocol, ip.total_length
+            protocol, ip.total_length
         );
+    }
+
+    if (packet.network_protocol == NetworkProtocol::ARP) {
+        return fmt::format("{} ARP, captured {} bytes", time, frame.data.size());
+    }
+
+    if (packet.network_protocol == NetworkProtocol::IPv6) {
+        return fmt::format("{} IPv6, captured {} bytes", time, frame.data.size());
     }
 
     return fmt::format(
