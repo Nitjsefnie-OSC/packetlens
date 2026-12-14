@@ -118,6 +118,7 @@ bool PcapSource::receive(RawFrame& frame) {
         }
 
         RawFrame next;
+        next.original_length = original_length;
         next.data.resize(captured_length);
         if (captured_length != 0) {
             file_.read(reinterpret_cast<char*>(next.data.data()), captured_length);
