@@ -60,7 +60,7 @@ extern "C" int __wrap_bind(int, const sockaddr* address, socklen_t size) {
 extern "C" int __wrap_setsockopt(int, int, int, const void*, socklen_t) {
     return fake.failure == Failure::membership ? fail() : 0;
 }
-extern "C" ssize_t __wrap_recv(int fd, void* buffer, std::size_t size, int) {
+extern "C" ssize_t __wrap_recv(int fd, void* buffer, std::size_t size, int flags) {
     ++fake.receive_calls;
     fake.received_fd = fd;
     fake.receive_capacity = size;
@@ -68,7 +68,8 @@ extern "C" ssize_t __wrap_recv(int fd, void* buffer, std::size_t size, int) {
     if (fake.failure == Failure::receive) { errno = EIO; return -1; }
     const auto count = std::min(size, fake.payload.size());
     if (count != 0) { std::memcpy(buffer, fake.payload.data(), count); }
-    return static_cast<ssize_t>(count);
+    // Like the kernel, return the full length only when asked to.
+    return static_cast<ssize_t>((flags & MSG_TRUNC) != 0 ? fake.payload.size() : count);
 }
 extern "C" int __real_close(int);
 extern "C" int __wrap_close(int fd) {
@@ -216,6 +217,29 @@ TEST_CASE_METHOD(SocketFixture, "SocketSource receive retries EINTR and replaces
     CHECK(fake.receive_calls == 2);
     CHECK(frame.data == fake.payload);
     CHECK(frame.timestamp != std::chrono::system_clock::time_point{});
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource reports the original packet length", "[socket]") {
+    SocketSource source("eth0");
+    source.open();
+    RawFrame frame;
+    SECTION("complete packet") {
+        REQUIRE(source.receive(frame));
+        CHECK(frame.data == fake.payload);
+        CHECK(frame.original_length == 3);
+    }
+    SECTION("packet that exactly fills the buffer") {
+        fake.payload.assign(65536, 0xa5);
+        REQUIRE(source.receive(frame));
+        CHECK(frame.data == fake.payload);
+        CHECK(frame.original_length == 65536);
+    }
+    SECTION("packet larger than the buffer") {
+        fake.payload.assign(65549, 0xa5);
+        REQUIRE(source.receive(frame));
+        CHECK(frame.data == std::vector<std::uint8_t>(65536, 0xa5));
+        CHECK(frame.original_length == 65549);
+    }
 }
 
 TEST_CASE_METHOD(SocketFixture, "SocketSource receive errors preserve the previous frame", "[socket]") {

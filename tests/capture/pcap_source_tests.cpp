@@ -145,6 +145,25 @@ TEST_CASE("PCAP zero-length records are not EOF", "[pcap]") {
     CHECK_FALSE(source.receive(frame));
 }
 
+TEST_CASE("PCAP reports the original packet length", "[pcap]") {
+    for (const bool little : {false, true}) {
+        CAPTURE(little);
+        auto bytes = file_header(little);
+        record(bytes, {1, 2, 3}, little, 1, 0, 1514);
+        record(bytes, {1, 2, 3}, little, 1, 0, 3);
+        TempPcap file(bytes);
+        PcapSource source(file.path);
+        source.open();
+        RawFrame frame;
+        REQUIRE(source.receive(frame));
+        CHECK(frame.data == Bytes{1, 2, 3});
+        CHECK(frame.original_length == 1514);
+        REQUIRE(source.receive(frame));
+        CHECK(frame.data == Bytes{1, 2, 3});
+        CHECK(frame.original_length == 3);
+    }
+}
+
 TEST_CASE("PCAP rejects every partial record header", "[pcap]") {
     for (std::size_t length = 1; length < 16; ++length) {
         CAPTURE(length);

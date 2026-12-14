@@ -1,5 +1,6 @@
 #include <packetlens/capture/socket_source.hpp>
 
+#include <algorithm>
 #include <system_error>
 #include <cerrno>
 #include <stdexcept>
@@ -100,7 +101,8 @@ bool SocketSource::receive(RawFrame& frame) {
 
     ssize_t n;
     do {
-        n = ::recv(fd_, buffer_.data(), buffer_.size(), 0);
+        // With MSG_TRUNC, recv returns the full packet length even if the buffer is smaller.
+        n = ::recv(fd_, buffer_.data(), buffer_.size(), MSG_TRUNC);
     } while (n < 0 && errno == EINTR);
 
     if (n < 0) {
@@ -111,7 +113,10 @@ bool SocketSource::receive(RawFrame& frame) {
         );
     }
 
-    frame.data.assign(buffer_.begin(), buffer_.begin() + n);
+    const auto original_length = static_cast<std::size_t>(n);
+    const auto captured_length = std::min(original_length, buffer_.size());
+    frame.data.assign(buffer_.data(), buffer_.data() + captured_length);
+    frame.original_length = original_length;
     frame.timestamp = std::chrono::system_clock::now();
     return true;
 }

@@ -1,6 +1,7 @@
 #ifndef RAW_FRAME_HPP
 #define RAW_FRAME_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 #include <chrono>
@@ -14,7 +15,9 @@ namespace packetlens {
      */
     class RawFrame {
     public:
-        std::vector<std::uint8_t> data;                       ///< Raw packet bytes
+        std::vector<std::uint8_t> data;                       ///< Captured packet bytes
+        /// Packet length on the network. Larger than data.size() if the capture was shortened.
+        std::size_t original_length{0};
         std::chrono::system_clock::time_point timestamp;      ///< Capture timestamp
     };
 }
