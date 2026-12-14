@@ -136,6 +136,7 @@ TEST_CASE("CLI reports each option mistake once, with the right message", "[cli]
     check_invalid_argument({"-c"}, "option -c requires a value");
     check_invalid_argument({"--unknown"}, "unknown option: --unknown");
     check_invalid_argument({"-z"}, "unknown option: -z");
+    check_invalid_argument({"--help=foo"}, "option --help does not take a value");
 }
 
 TEST_CASE("CLI accepts packet count boundaries", "[cli]") {
