@@ -34,7 +34,8 @@ void SocketSource::open() {
     }
     // A moved-from vector may be empty. Restore storage before acquiring a socket.
     buffer_.resize(BUFFER_SIZE);
-    fd_ = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+    // Protocol 0 receives nothing. Capture starts at bind(), on the selected interface only.
+    fd_ = socket(AF_PACKET, SOCK_RAW, 0);
 
     if(fd_ == -1) {
         throw std::system_error(

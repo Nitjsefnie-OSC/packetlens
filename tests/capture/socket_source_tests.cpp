@@ -24,6 +24,8 @@ struct FakeSocket {
     int next_fd = 10000;
     int socket_calls = 0;
     int receive_calls = 0;
+    int socket_protocol = -1;
+    sockaddr_ll bound_address{};
     int received_fd = -1;
     std::size_t receive_capacity = 0;
     bool interrupt_once = false;
@@ -40,8 +42,9 @@ int fail() { errno = EACCES; return -1; }
 }
 
 // GNU linker wrappers exercise the production class with deterministic syscall results.
-extern "C" int __wrap_socket(int, int, int) {
+extern "C" int __wrap_socket(int, int, int protocol) {
     ++fake.socket_calls;
+    fake.socket_protocol = protocol;
     return fake.failure == Failure::socket ? fail() : fake.next_fd++;
 }
 extern "C" unsigned int __wrap_if_nametoindex(const char* name) {
@@ -49,7 +52,9 @@ extern "C" unsigned int __wrap_if_nametoindex(const char* name) {
     if (fake.failure == Failure::interface) { fail(); return 0; }
     return 1;
 }
-extern "C" int __wrap_bind(int, const sockaddr*, socklen_t) {
+extern "C" int __wrap_bind(int, const sockaddr* address, socklen_t size) {
+    std::memcpy(&fake.bound_address, address,
+                std::min<std::size_t>(size, sizeof(fake.bound_address)));
     return fake.failure == Failure::bind ? fail() : 0;
 }
 extern "C" int __wrap_setsockopt(int, int, int, const void*, socklen_t) {
@@ -86,6 +91,15 @@ TEST_CASE_METHOD(SocketFixture, "SocketSource closes once and can reopen", "[soc
         source.open();
     }
     CHECK(fake.closed == (std::vector<int>{10000, 10001}));
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource starts capturing only at bind", "[socket]") {
+    SocketSource source("eth0");
+    source.open();
+    CHECK(fake.socket_protocol == 0);
+    CHECK(fake.bound_address.sll_family == AF_PACKET);
+    CHECK(fake.bound_address.sll_protocol == htons(ETH_P_ALL));
+    CHECK(fake.bound_address.sll_ifindex == 1);
 }
 
 TEST_CASE_METHOD(SocketFixture, "SocketSource rejects double open without losing its socket", "[socket]") {
