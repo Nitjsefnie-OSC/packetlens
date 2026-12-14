@@ -102,7 +102,7 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
 
                 // TCP data offset has the same minimum of 5
                 // 32-bit words (20 bytes)
-                if (tcp_header_length < kMinimumIpv4HeaderSize || tcp_header_length > transport_size) {
+                if (tcp_header_length < kMinimumTcpHeaderSize || tcp_header_length > transport_size) {
                     return;
                 }
 
