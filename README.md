@@ -12,7 +12,7 @@ header information.
 - TCP ports, sequence numbers, and UDP datagram lengths.
 - Optional packet count limit.
 
-The current version is `0.1.0`.
+The current version is `0.2.0`.
 
 ## Requirements
 
