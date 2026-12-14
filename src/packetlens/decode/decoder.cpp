@@ -107,7 +107,7 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
                 }
 
                 tcp.header_length = static_cast<std::uint8_t>(tcp_header_length);
-                result.tcp = tcp;
+                result.transport = tcp;
                 result.transport_protocol = TransportProtocol::TCP;
             }
             break;
@@ -134,7 +134,7 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
                     return;
                 }
 
-                result.udp = udp;
+                result.transport = udp;
                 result.transport_protocol =
                     TransportProtocol::UDP;
             }

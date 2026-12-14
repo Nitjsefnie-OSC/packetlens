@@ -7,10 +7,13 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <variant>
 
 using packetlens::NetworkProtocol;
+using packetlens::TcpInfo;
 using packetlens::TextFormatter;
 using packetlens::TransportProtocol;
+using packetlens::UdpInfo;
 
 namespace {
     std::string format_ipv4(const std::array<std::uint8_t, 4>& address) {
@@ -46,28 +49,24 @@ std::string TextFormatter::format(const RawFrame& frame, const DecodedPacket& pa
         const auto source = format_ipv4(ip.source);
         const auto destination = format_ipv4(ip.destination);
 
-        if (packet.tcp) {
-            const auto& tcp = *packet.tcp;
-
+        if (const auto* tcp = std::get_if<TcpInfo>(&packet.transport)) {
             return fmt::format(
                 "{} IP {}.{} > {}.{}: TCP, seq {}, ack {}",
                 time,
-                source, tcp.source_port,
-                destination, tcp.destination_port,
-                tcp.sequence_number,
-                tcp.acknowledgment_number
+                source, tcp->source_port,
+                destination, tcp->destination_port,
+                tcp->sequence_number,
+                tcp->acknowledgment_number
             );
         }
 
-        if (packet.udp) {
-            const auto& udp = *packet.udp;
-
+        if (const auto* udp = std::get_if<UdpInfo>(&packet.transport)) {
             return fmt::format(
                 "{} IP {}.{} > {}.{}: UDP, length {}",
                 time,
-                source, udp.source_port,
-                destination, udp.destination_port,
-                udp.length - 8
+                source, udp->source_port,
+                destination, udp->destination_port,
+                udp->length - 8
             );
         }
 

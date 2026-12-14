@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
+#include <variant>
 
 namespace {
 using packetlens::PcapSource;
@@ -291,8 +292,9 @@ TEST_CASE("PCAP Ethernet data can be passed directly to Decoder", "[pcap]") {
     RawFrame frame;
     REQUIRE(source.receive(frame));
     const auto packet = packetlens::Decoder{}.decode(frame);
-    REQUIRE(packet.udp);
-    CHECK(packet.udp->source_port == 40000);
-    CHECK(packet.udp->destination_port == 9000);
-    CHECK(packet.udp->length == 8);
+    const auto* udp = std::get_if<packetlens::UdpInfo>(&packet.transport);
+    REQUIRE(udp);
+    CHECK(udp->source_port == 40000);
+    CHECK(udp->destination_port == 9000);
+    CHECK(udp->length == 8);
 }
