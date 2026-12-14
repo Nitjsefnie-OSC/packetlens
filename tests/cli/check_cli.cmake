@@ -1,10 +1,18 @@
-# Runs "packetlens --read <INPUT>" and checks the exit code, stdout and stderr.
+# Runs "packetlens --read <INPUT>" or "packetlens <ARGUMENTS>" and checks the exit code, stdout and stderr.
 #
-# Required: PROGRAM, INPUT, EXPECTED_EXIT, EXPECTED_STDERR (a regular expression)
+# Required: PROGRAM, EXPECTED_EXIT, EXPECTED_STDERR (a regular expression),
+#           and either INPUT or ARGUMENTS
 # Optional: EXPECTED_STDOUT_FILE. Without it, stdout must be empty.
 #           WRITE_STDOUT_TO sends stdout to a file instead of checking it.
 
-foreach(name PROGRAM INPUT EXPECTED_EXIT EXPECTED_STDERR)
+if(NOT DEFINED ARGUMENTS)
+    if(NOT DEFINED INPUT)
+        message(FATAL_ERROR "INPUT or ARGUMENTS must be set")
+    endif()
+    set(ARGUMENTS --read "${INPUT}")
+endif()
+
+foreach(name PROGRAM EXPECTED_EXIT EXPECTED_STDERR)
     if(NOT DEFINED ${name})
         message(FATAL_ERROR "${name} is not set")
     endif()
@@ -18,7 +26,7 @@ else()
 endif()
 
 execute_process(
-    COMMAND "${PROGRAM}" --read "${INPUT}"
+    COMMAND "${PROGRAM}" ${ARGUMENTS}
     RESULT_VARIABLE exit_code
     ${stdout_option}
     ERROR_VARIABLE stderr

@@ -95,6 +95,15 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
                 "option -" + std::string(1, static_cast<char>(optopt)) + " requires a value"
             );
         case '?':
+            // getopt also returns '?' for a known long option with an unwanted value.
+            for (const auto& known : longOptions) {
+                if (known.name != nullptr && known.val == optopt) {
+                    throw std::invalid_argument(
+                        "option --" + std::string(known.name) + " does not take a value"
+                    );
+                }
+            }
+
             if (optopt != 0) {
                 throw std::invalid_argument(
                     "unknown option: -" + std::string(1, static_cast<char>(optopt))

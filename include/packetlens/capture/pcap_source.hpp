@@ -19,6 +19,8 @@ namespace packetlens {
         TimestampPrecision timestamp_precision_{TimestampPrecision::Microseconds};
         std::uint32_t snaplen_{0};
 
+        /// Throws std::runtime_error with the file name before the message.
+        [[noreturn]] void fail(const std::string& message) const;
         void parse_magic(const std::uint8_t* data);
         std::uint16_t read_u16(const std::uint8_t* data, std::size_t offset) const;
         std::uint32_t read_u32(const std::uint8_t* data, std::size_t offset) const;

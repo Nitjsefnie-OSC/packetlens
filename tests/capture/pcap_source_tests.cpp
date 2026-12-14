@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <string>
 #include <unistd.h>
 
 namespace {
@@ -221,6 +222,38 @@ TEST_CASE("PCAP rejects unsupported versions and zero snaplen", "[pcap]") {
     CHECK_THROWS_AS(source.open(), std::runtime_error);
     RawFrame frame;
     CHECK_THROWS_AS(source.receive(frame), std::logic_error);
+}
+
+TEST_CASE("PCAP errors contain the file name once", "[pcap]") {
+    const auto check_error = [](PcapSource& source, const std::string& expected) {
+        try {
+            source.open();
+            RawFrame frame;
+            source.receive(frame);
+            FAIL("expected std::runtime_error");
+        } catch (const std::runtime_error& error) {
+            CHECK(error.what() == expected);
+        }
+    };
+    auto bytes = file_header();
+    SECTION("wrong magic number") {
+        bytes[0] = 0;
+        TempPcap file(bytes);
+        PcapSource source(file.path);
+        check_error(source, file.path + ": invalid PCAP magic number");
+    }
+    SECTION("broken record") {
+        bytes.push_back(0);
+        TempPcap file(bytes);
+        PcapSource source(file.path);
+        check_error(source, file.path + ": truncated PCAP record header");
+    }
+    SECTION("missing file") {
+        std::string path;
+        { TempPcap file(bytes); path = file.path; }
+        PcapSource source(path);
+        check_error(source, path + ": failed to open file");
+    }
 }
 
 TEST_CASE("PCAP Ethernet data can be passed directly to Decoder", "[pcap]") {

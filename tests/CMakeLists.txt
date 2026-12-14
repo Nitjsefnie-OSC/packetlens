@@ -40,6 +40,15 @@ add_test(NAME cli.read_missing_file
         "-DEXPECTED_STDERR=^error: .*missing\\.pcap"
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/check_cli.cmake
 )
+# getopt must not print its own message before ours.
+add_test(NAME cli.unknown_option
+    COMMAND ${CMAKE_COMMAND}
+        -DPROGRAM=$<TARGET_FILE:packetlens>
+        -DARGUMENTS=--unknown
+        -DEXPECTED_EXIT=1
+        "-DEXPECTED_STDERR=^error: unknown option: --unknown"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/check_cli.cmake
+)
 # /dev/full accepts no data, like a full disk.
 add_test(NAME cli.full_disk
     COMMAND ${CMAKE_COMMAND}

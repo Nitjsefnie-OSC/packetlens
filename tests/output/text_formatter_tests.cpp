@@ -39,14 +39,43 @@ TEST_CASE("Formatter handles missing layers without assuming packet validity", "
     CHECK(TextFormatter::format(frame, packet) ==
           "00:00:00.000000 [incomplete Ethernet header], captured 10 bytes");
     packet.ethernet = EthernetInfo{};
-    packet.ethernet->ether_type = 0x0806;
+    packet.ethernet->ether_type = 0x88cc;
     CHECK(TextFormatter::format(frame, packet) ==
-          "00:00:00.000000 Ethernet, ethertype 0x0806, captured 10 bytes");
+          "00:00:00.000000 Ethernet, ethertype 0x88cc, captured 10 bytes");
     packet.ipv4 = IPv4Info{};
     packet.ipv4->source = {192, 0, 2, 1};
     packet.ipv4->destination = {198, 51, 100, 2};
-    packet.ipv4->protocol = 1;
+    packet.ipv4->protocol = 47;
     packet.ipv4->total_length = 28;
     CHECK(TextFormatter::format(frame, packet) ==
-          "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: proto 1, length 28");
+          "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: proto 47, length 28");
+}
+
+TEST_CASE("Formatter names ARP, IPv6 and ICMP packets", "[formatter]") {
+    RawFrame frame;
+    frame.timestamp = std::chrono::system_clock::time_point{};
+    frame.data.resize(42);
+    DecodedPacket packet;
+    packet.ethernet = EthernetInfo{};
+    SECTION("ARP") {
+        packet.network_protocol = NetworkProtocol::ARP;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 ARP, captured 42 bytes");
+    }
+    SECTION("IPv6") {
+        packet.network_protocol = NetworkProtocol::IPv6;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IPv6, captured 42 bytes");
+    }
+    SECTION("ICMP") {
+        packet.network_protocol = NetworkProtocol::IPv4;
+        packet.transport_protocol = TransportProtocol::ICMP;
+        packet.ipv4 = IPv4Info{};
+        packet.ipv4->source = {192, 0, 2, 1};
+        packet.ipv4->destination = {198, 51, 100, 2};
+        packet.ipv4->protocol = 1;
+        packet.ipv4->total_length = 28;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: ICMP, length 28");
+    }
 }
