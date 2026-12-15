@@ -1,7 +1,17 @@
 #include <packetlens/decode/decoder.hpp>
 #include <packetlens/detail/byte_utils.hpp>
 
+#include <algorithm>
+
 using namespace packetlens;
+
+namespace {
+    // A layer needs more bytes than were captured. If the packet had them on the network,
+    // the capture was shortened. Otherwise the packet itself is broken.
+    DecodeStatus missing_bytes(std::size_t needed, std::size_t original_size) {
+        return needed <= original_size ? DecodeStatus::Truncated : DecodeStatus::Malformed;
+    }
+}
 
 bool Decoder::decode_ethernet(const std::uint8_t* data, std::size_t size, DecodedPacket& result) const {
     if (size < kEthernetHeaderSize) {
@@ -35,8 +45,10 @@ bool Decoder::decode_ethernet(const std::uint8_t* data, std::size_t size, Decode
     return true;
 }
 
-void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPacket& result) const {
+void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, std::size_t original_size,
+                          DecodedPacket& result) const {
     if (size < kMinimumIpv4HeaderSize) {
+        result.status = missing_bytes(kMinimumIpv4HeaderSize, original_size);
         return;
     }
 
@@ -47,19 +59,27 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
 
     // ipv4 requires version 4 and ihl of at least 5
     if (version != 4 || ihl < 5) {
+        result.status = DecodeStatus::Malformed;
         return;
     }
 
     const std::size_t header_length = static_cast<std::size_t>(ihl) * 4;
     if (header_length > size) {
+        result.status = missing_bytes(header_length, original_size);
         return;
     }
 
     const std::uint16_t total_length = read_u16_be(data, 2);
 
-    if (total_length < header_length || total_length > size) {
+    if (total_length < header_length) {
+        result.status = DecodeStatus::Malformed;
         return;
-    } 
+    }
+
+    if (total_length > size) {
+        result.status = missing_bytes(total_length, original_size);
+        return;
+    }
 
     IPv4Info ipv4{};
 
@@ -80,6 +100,7 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
     const bool more_fragments = (fragmentation & 0x2000) != 0;
 
     if (fragment_offset != 0) {
+        result.status = DecodeStatus::LaterFragment;
         return;
     }
 
@@ -89,6 +110,7 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
     switch(ipv4.protocol) {
         case kIpProtocolTcp:
             if (transport_size < kMinimumTcpHeaderSize) {
+                result.status = DecodeStatus::Malformed;
                 return;
             }
             {
@@ -103,6 +125,7 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
                 // TCP data offset has the same minimum of 5
                 // 32-bit words (20 bytes)
                 if (tcp_header_length < kMinimumTcpHeaderSize || tcp_header_length > transport_size) {
+                    result.status = DecodeStatus::Malformed;
                     return;
                 }
 
@@ -113,6 +136,7 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
             break;
         case kIpProtocolUdp:
             if (transport_size < kUdpHeaderSize) {
+                result.status = DecodeStatus::Malformed;
                 return;
             }
 
@@ -131,6 +155,7 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
                 // In the first fragment, UDP length includes subsequent fragments.
                 if (udp.length < kUdpHeaderSize ||
                     (!more_fragments && udp.length > transport_size)) {
+                    result.status = DecodeStatus::Malformed;
                     return;
                 }
 
@@ -144,11 +169,13 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, DecodedPac
         case kIpProtocolIcmp:
             result.transport_protocol =
                 TransportProtocol::ICMP;
+            result.status = DecodeStatus::Unsupported;
             break;
 
         default:
             result.transport_protocol =
                 TransportProtocol::Unknown;
+            result.status = DecodeStatus::Unsupported;
             break;
     }
 }
@@ -160,32 +187,27 @@ DecodedPacket Decoder::decode(const RawFrame& frame) const {
     const uint8_t* data = frame.data.data();
     const std::size_t size = frame.data.size();
 
+    // Frames built without a known original length count as complete.
+    const std::size_t original_size = std::max(frame.original_length, size);
+
     if (!decode_ethernet(data, size, result)) {
+        result.status = missing_bytes(kEthernetHeaderSize, original_size);
         return result;
     }
-
-    // valid means that the outer Ethernet frame is structurally valid
-    result.valid = true;
 
     switch (result.network_protocol) {
         case NetworkProtocol::IPv4: {
             const uint8_t* ipv4_data = data + kEthernetHeaderSize;
             const std::size_t ipv4_size = size - kEthernetHeaderSize;
 
-            decode_ipv4(ipv4_data, ipv4_size, result);
+            decode_ipv4(ipv4_data, ipv4_size, original_size - kEthernetHeaderSize, result);
 
             break;
         }
         case NetworkProtocol::IPv6:
-            // todo
-            break;
         case NetworkProtocol::ARP:
-            // todo    
-            break;
         case NetworkProtocol::Unknown:
-            // valid Ethernet frame with an unsupported EtherType
-            break;
-        default:
+            result.status = DecodeStatus::Unsupported;
             break;
     }
     return result;
