@@ -77,7 +77,6 @@ TEST_CASE("Decoder rejects every truncated Ethernet header", "[decoder][ethernet
         auto frame = ethernet();
         frame.data.resize(length);
         const auto packet = decode(frame);
-        CHECK_FALSE(packet.valid);
         CHECK_FALSE(packet.ethernet);
         CHECK_FALSE(packet.ipv4);
         CHECK(has_no_transport(packet));
@@ -90,7 +89,6 @@ TEST_CASE("Decoder reads Ethernet addresses and classifies EtherTypes", "[decode
     for (const auto type : {0x0800, 0x86dd, 0x0806, 0x88b5}) {
         CAPTURE(type);
         const auto packet = decode(ethernet(static_cast<std::uint16_t>(type)));
-        REQUIRE(packet.valid);
         REQUIRE(packet.ethernet);
         CHECK(packet.ethernet->destination == (std::array<std::uint8_t, 6>{0, 1, 2, 3, 4, 5}));
         CHECK(packet.ethernet->source == (std::array<std::uint8_t, 6>{6, 7, 8, 9, 10, 11}));
@@ -144,7 +142,7 @@ TEST_CASE("Decoder rejects truncated IPv4 headers", "[decoder][ipv4]") {
         auto frame = tcp();
         frame.data.resize(14 + length);
         const auto packet = decode(frame);
-        CHECK(packet.valid); // valid describes only the outer Ethernet header.
+        CHECK(packet.ethernet);
         CHECK_FALSE(packet.ipv4);
         CHECK_FALSE(has_tcp(packet));
     }
@@ -158,7 +156,7 @@ TEST_CASE("Decoder rejects malformed IPv4 lengths and versions", "[decoder][ipv4
     SECTION("total length below header length") { write16(frame, 16, 19); }
     SECTION("total length exceeds captured bytes") { write16(frame, 16, 41); }
     const auto packet = decode(frame);
-    CHECK(packet.valid);
+    CHECK(packet.ethernet);
     CHECK_FALSE(packet.ipv4);
     CHECK(has_no_transport(packet));
 }
@@ -292,8 +290,82 @@ TEST_CASE("Decoder has no state between calls and does not mutate input", "[deco
     REQUIRE(has_tcp(decoder.decode(frame)));
     CHECK(frame.data == original);
     const auto packet = decoder.decode(RawFrame{});
-    CHECK_FALSE(packet.valid);
     CHECK_FALSE(packet.ethernet);
     CHECK_FALSE(packet.ipv4);
     CHECK(has_no_transport(packet));
+}
+
+namespace {
+DecodeStatus status(RawFrame frame, std::size_t original_length = 0) {
+    frame.original_length = original_length;
+    return decode(frame).status;
+}
+}
+
+TEST_CASE("Decoder reports complete packets", "[decoder][status]") {
+    CHECK(status(tcp()) == DecodeStatus::Complete);
+    CHECK(status(udp()) == DecodeStatus::Complete);
+    CHECK(status(tcp(), 54) == DecodeStatus::Complete);
+}
+
+TEST_CASE("Decoder reports protocols it does not decode", "[decoder][status]") {
+    for (const auto type : {0x86dd, 0x0806, 0x88b5}) {
+        CAPTURE(type);
+        CHECK(status(ethernet(static_cast<std::uint16_t>(type))) == DecodeStatus::Unsupported);
+    }
+    CHECK(status(ipv4(1, 8)) == DecodeStatus::Unsupported);
+    CHECK(status(ipv4(253, 8)) == DecodeStatus::Unsupported);
+}
+
+TEST_CASE("Decoder reports later fragments", "[decoder][status]") {
+    auto frame = udp();
+    write16(frame, 20, 0x0001);
+    CHECK(status(frame) == DecodeStatus::LaterFragment);
+}
+
+TEST_CASE("Decoder tells shortened packets from broken ones", "[decoder][status]") {
+    // The same missing bytes mean a shortened capture only if the packet had them.
+    auto frame = tcp();
+    SECTION("Ethernet header") {
+        frame.data.resize(10);
+        CHECK(status(frame, 54) == DecodeStatus::Truncated);
+        CHECK(status(frame, 14) == DecodeStatus::Truncated);
+        CHECK(status(frame, 13) == DecodeStatus::Malformed);
+        CHECK(status(frame) == DecodeStatus::Malformed);
+    }
+    SECTION("IPv4 header") {
+        frame.data.resize(14 + 10);
+        CHECK(status(frame, 54) == DecodeStatus::Truncated);
+        CHECK(status(frame, 34) == DecodeStatus::Truncated);
+        CHECK(status(frame, 33) == DecodeStatus::Malformed);
+        CHECK(status(frame) == DecodeStatus::Malformed);
+    }
+    SECTION("IPv4 options") {
+        frame.data[14] = 0x4f; // 60-byte header in a 54-byte frame.
+        CHECK(status(frame, 74) == DecodeStatus::Truncated);
+        CHECK(status(frame, 73) == DecodeStatus::Malformed);
+        CHECK(status(frame) == DecodeStatus::Malformed);
+    }
+    SECTION("IPv4 payload") {
+        frame.data.resize(14 + 30);
+        CHECK(status(frame, 54) == DecodeStatus::Truncated);
+        CHECK(status(frame, 53) == DecodeStatus::Malformed);
+        CHECK(status(frame) == DecodeStatus::Malformed);
+    }
+}
+
+TEST_CASE("Decoder reports impossible header fields", "[decoder][status]") {
+    auto frame = tcp();
+    SECTION("wrong IP version") { frame.data[14] = 0x65; }
+    SECTION("IHL below five") { frame.data[14] = 0x44; }
+    SECTION("total length below header length") { write16(frame, 16, 19); }
+    SECTION("TCP header outside IPv4 total length") { write16(frame, 16, 30); }
+    SECTION("TCP data offset below five") { frame.data[46] = 0x40; }
+    SECTION("TCP data offset beyond the packet") { frame.data[46] = 0x60; }
+    SECTION("UDP header outside IPv4 total length") { frame = ipv4(17, 4); }
+    SECTION("UDP length below eight") { frame = udp(); write16(frame, 38, 7); }
+    SECTION("UDP length beyond the packet") { frame = udp(); write16(frame, 38, 13); }
+    // A longer original packet must not turn these into shortened captures.
+    CHECK(status(frame) == DecodeStatus::Malformed);
+    CHECK(status(frame, 1514) == DecodeStatus::Malformed);
 }

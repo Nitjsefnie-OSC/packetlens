@@ -40,7 +40,7 @@ Steps 1–7 lead to 1.0 and should be done in order. Steps 8–10 can be done in
 
 - [x] Hold TCP or UDP in one `std::variant` instead of two optionals (#20).
 - [x] Keep the original packet length in `RawFrame` (#19).
-- [ ] Report the result: complete, truncated, malformed, unsupported or later fragment (#21).
+- [x] Report the result: complete, truncated, malformed, unsupported or later fragment (#21).
 - [ ] Decode the available headers of a shortened packet (#22).
 - [ ] Show the result in the text output (#23).
 - [ ] Switch to C++20 and use `std::span`, in a separate pull request (#24).

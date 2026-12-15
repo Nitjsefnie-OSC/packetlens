@@ -22,6 +22,15 @@ namespace packetlens {
         Unknown
     };
 
+    /// Why decoding stopped.
+    enum class DecodeStatus {
+        Complete,       ///< All supported headers were decoded.
+        Truncated,      ///< The capture stored fewer bytes than the packet had.
+        Malformed,      ///< A field is impossible, or a length exceeds the packet.
+        Unsupported,    ///< The next protocol is not decoded.
+        LaterFragment   ///< An IPv4 fragment without the transport header.
+    };
+
     class EthernetInfo{
     public:
         std::array<std::uint8_t, 6> destination;
@@ -70,7 +79,7 @@ namespace packetlens {
         NetworkProtocol network_protocol{NetworkProtocol::Unknown};
         TransportProtocol transport_protocol{TransportProtocol::None};
 
-        bool valid{false};
+        DecodeStatus status{DecodeStatus::Complete};
     };
 }
 
