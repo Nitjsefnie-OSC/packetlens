@@ -52,7 +52,16 @@ Read a capture file (no root privileges required):
 ./build/packetlens --read tests/fixtures/sample_udp.pcap
 ```
 
-Packet timestamps are displayed in UTC with microsecond precision.
+Output:
+
+```text
+22:13:20.000000 IP 192.0.2.1.40000 > 198.51.100.2.9000: UDP, length 17
+22:13:20.100000 IP 192.0.2.1.40001 > 198.51.100.2.9000: UDP, length 17
+22:13:20.200000 IP 192.0.2.1.40002 > 198.51.100.2.9000: UDP, length 17
+```
+
+Each line shows the UTC timestamp to microsecond precision, source and destination
+IPv4 addresses and ports, protocol, and UDP payload length in bytes.
 
 | Option | Description |
 | --- | --- |
