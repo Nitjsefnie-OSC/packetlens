@@ -1,6 +1,6 @@
 # PacketLens
 
-A command-line packet sniffer for Linux, written in C++17. Captures traffic from
+A command-line packet sniffer for Linux, written in C++20. Captures traffic from
 a network interface using raw sockets and prints Ethernet, IPv4, TCP, and UDP
 header information.
 
@@ -17,7 +17,7 @@ The current version is `0.2.0`.
 ## Requirements
 
 - Linux
-- C++17 compiler
+- C++20 compiler
 - CMake 3.19 or newer
 - Git
 

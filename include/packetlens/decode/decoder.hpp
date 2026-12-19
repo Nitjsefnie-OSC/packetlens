@@ -4,6 +4,10 @@
 #include <packetlens/capture/raw_frame.hpp>
 #include <packetlens/decode/decoded_packet.hpp>
 
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
 namespace packetlens {
     /// Ethernet II header consists of destination MAC, source MAC and EtherType.
     constexpr std::size_t kEthernetHeaderSize = 14;
@@ -30,10 +34,10 @@ namespace packetlens {
 
     class Decoder{
         /// Returns false when the frame is too short to contain complete Ethernet II header.
-        bool decode_ethernet(const std::uint8_t* data, std::size_t size, DecodedPacket& result) const;
+        bool decode_ethernet(std::span<const std::uint8_t> data, DecodedPacket& result) const;
         /// original_size is the length of the IPv4 packet on the network, including bytes
         /// that were not captured.
-        void decode_ipv4(const std::uint8_t* data, std::size_t size, std::size_t original_size,
+        void decode_ipv4(std::span<const std::uint8_t> data, std::size_t original_size,
                          DecodedPacket& result) const;
     public:
         DecodedPacket decode(const RawFrame& frame) const;
