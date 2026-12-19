@@ -332,6 +332,7 @@ TEST_CASE("Decoder reads ICMP type, code and echo fields", "[decoder][icmp]") {
 
     SECTION("ICMP header shorter than eight bytes is malformed") {
         const auto packet = decode(ipv4(1, 4));
+        CHECK(packet.transport_protocol == TransportProtocol::ICMP);
         CHECK(packet.status == DecodeStatus::Malformed);
         CHECK(has_no_transport(packet));
     }
@@ -464,6 +465,7 @@ TEST_CASE("Decoder reads ICMP only once its whole header is captured", "[decoder
         CHECK(packet.status == DecodeStatus::Truncated);
         CHECK(packet.ethernet.has_value() == (length >= 14));
         CHECK(packet.ipv4.has_value() == (length >= 34));
+        CHECK((packet.transport_protocol == TransportProtocol::ICMP) == (length >= 34));
         CHECK(has_icmp(packet) == (length >= 42));
     }
     const auto complete = decode(shorten(frame, frame.data.size()));

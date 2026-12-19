@@ -178,6 +178,7 @@ void Decoder::decode_ipv4(std::span<const std::uint8_t> data, std::size_t origin
             break;
 
         case kIpProtocolIcmp:
+            result.transport_protocol = TransportProtocol::ICMP;
             if (transport_size < kIcmpHeaderSize) {
                 result.status = DecodeStatus::Malformed;
                 return;
@@ -198,8 +199,6 @@ void Decoder::decode_ipv4(std::span<const std::uint8_t> data, std::size_t origin
                 }
 
                 result.transport = icmp;
-                result.transport_protocol =
-                    TransportProtocol::ICMP;
             }
             break;
 
