@@ -342,6 +342,7 @@ TEST_CASE("Decoder tells shortened packets from broken ones", "[decoder][status]
     }
     SECTION("IPv4 options") {
         frame.data[14] = 0x4f; // 60-byte header in a 54-byte frame.
+        write16(frame, 16, 60);
         CHECK(status(frame, 74) == DecodeStatus::Truncated);
         CHECK(status(frame, 73) == DecodeStatus::Malformed);
         CHECK(status(frame) == DecodeStatus::Malformed);
@@ -359,6 +360,7 @@ TEST_CASE("Decoder reports impossible header fields", "[decoder][status]") {
     SECTION("wrong IP version") { frame.data[14] = 0x65; }
     SECTION("IHL below five") { frame.data[14] = 0x44; }
     SECTION("total length below header length") { write16(frame, 16, 19); }
+    SECTION("IPv4 options beyond total length") { frame.data[14] = 0x4f; }
     SECTION("TCP header outside IPv4 total length") { write16(frame, 16, 30); }
     SECTION("TCP data offset below five") { frame.data[46] = 0x40; }
     SECTION("TCP data offset beyond the packet") { frame.data[46] = 0x60; }
@@ -368,4 +370,84 @@ TEST_CASE("Decoder reports impossible header fields", "[decoder][status]") {
     // A longer original packet must not turn these into shortened captures.
     CHECK(status(frame) == DecodeStatus::Malformed);
     CHECK(status(frame, 1514) == DecodeStatus::Malformed);
+}
+
+namespace {
+// Keeps the first bytes of a frame, like a capture with a small snapshot length.
+RawFrame shorten(const RawFrame& frame, std::size_t length) {
+    RawFrame result;
+    // A new vector lets AddressSanitizer catch reads past the captured bytes.
+    result.data = {frame.data.begin(), frame.data.begin() + static_cast<std::ptrdiff_t>(length)};
+    result.original_length = frame.data.size();
+    return result;
+}
+}
+
+TEST_CASE("Decoder reads captured headers at every cut position", "[decoder][truncated]") {
+    struct Packet { RawFrame frame; bool is_tcp; std::size_t ports_end; };
+    auto tcp_frame = tcp(24, 24);
+    tcp_frame.data.resize(tcp_frame.data.size() + 10);
+    write16(tcp_frame, 16, 58);
+    // The fixed TCP and UDP headers end at 14 + 24 + 20 and 14 + 20 + 8 bytes.
+    for (const auto& [frame, is_tcp, ports_end] : {Packet{tcp_frame, true, 58}, Packet{udp(10), false, 42}}) {
+        for (std::size_t length = 0; length < frame.data.size(); ++length) {
+            CAPTURE(is_tcp, length);
+            const auto packet = decode(shorten(frame, length));
+            CHECK(packet.status == DecodeStatus::Truncated);
+            CHECK(packet.ethernet.has_value() == (length >= 14));
+            CHECK(packet.ipv4.has_value() == (length >= 34));
+            CHECK(has_tcp(packet) == (is_tcp && length >= ports_end));
+            CHECK(has_udp(packet) == (!is_tcp && length >= ports_end));
+        }
+        CHECK(decode(shorten(frame, frame.data.size())).status == DecodeStatus::Complete);
+    }
+}
+
+TEST_CASE("Decoder reads correct values from a shortened packet", "[decoder][truncated]") {
+    const auto tcp_packet = decode(shorten(tcp(20, 24), 54)); // TCP options are missing.
+    REQUIRE(tcp_packet.ipv4);
+    CHECK(tcp_packet.ipv4->source == (std::array<std::uint8_t, 4>{192, 0, 2, 1}));
+    CHECK(tcp_packet.ipv4->total_length == 44);
+    REQUIRE(has_tcp(tcp_packet));
+    CHECK(std::get<TcpInfo>(tcp_packet.transport).destination_port == 443);
+    CHECK(std::get<TcpInfo>(tcp_packet.transport).header_length == 24);
+
+    const auto udp_packet = decode(shorten(udp(100), 42));
+    REQUIRE(has_udp(udp_packet));
+    CHECK(std::get<UdpInfo>(udp_packet.transport).source_port == 5353);
+    CHECK(std::get<UdpInfo>(udp_packet.transport).length == 108);
+}
+
+TEST_CASE("Decoder still finds broken fields in a shortened packet", "[decoder][truncated]") {
+    SECTION("total length beyond the original packet") {
+        auto frame = shorten(tcp(20, 24), 54);
+        write16(frame, 16, 45);
+        const auto packet = decode(frame);
+        CHECK(packet.status == DecodeStatus::Malformed);
+        CHECK_FALSE(packet.ipv4);
+    }
+    SECTION("TCP data offset beyond the original packet") {
+        auto frame = shorten(tcp(20, 24), 54);
+        frame.data[46] = 0x70;
+        const auto packet = decode(frame);
+        CHECK(packet.status == DecodeStatus::Malformed);
+        CHECK(has_no_transport(packet));
+    }
+    SECTION("UDP length beyond the original packet") {
+        auto frame = shorten(udp(100), 42);
+        write16(frame, 38, 109);
+        const auto packet = decode(frame);
+        CHECK(packet.status == DecodeStatus::Malformed);
+        CHECK(has_no_transport(packet));
+    }
+}
+
+TEST_CASE("Decoder reports other reasons before a shortened payload", "[decoder][truncated]") {
+    auto fragment = shorten(udp(100), 42);
+    write16(fragment, 20, 0x0001);
+    CHECK(decode(fragment).status == DecodeStatus::LaterFragment);
+
+    const auto icmp = decode(shorten(ipv4(1, 100), 42));
+    CHECK(icmp.status == DecodeStatus::Unsupported);
+    CHECK(icmp.transport_protocol == TransportProtocol::ICMP);
 }

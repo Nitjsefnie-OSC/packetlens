@@ -64,11 +64,6 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, std::size_
     }
 
     const std::size_t header_length = static_cast<std::size_t>(ihl) * 4;
-    if (header_length > size) {
-        result.status = missing_bytes(header_length, original_size);
-        return;
-    }
-
     const std::uint16_t total_length = read_u16_be(data, 2);
 
     if (total_length < header_length) {
@@ -78,7 +73,10 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, std::size_
 
     if (total_length > size) {
         result.status = missing_bytes(total_length, original_size);
-        return;
+        if (result.status == DecodeStatus::Malformed) {
+            return;
+        }
+        // The capture was shortened. Decode the headers that are present.
     }
 
     IPv4Info ipv4{};
@@ -104,13 +102,23 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, std::size_
         return;
     }
 
+    // The end of the IPv4 header itself may be missing.
+    if (size < header_length) {
+        return;
+    }
+
     const auto* transport_data = data + header_length;
+    // transport_size comes from the IPv4 header. Only captured_size bytes can be read.
     const std::size_t transport_size = static_cast<std::size_t>(total_length) - header_length;
+    const std::size_t captured_size = std::min(transport_size, size - header_length);
 
     switch(ipv4.protocol) {
         case kIpProtocolTcp:
             if (transport_size < kMinimumTcpHeaderSize) {
                 result.status = DecodeStatus::Malformed;
+                return;
+            }
+            if (captured_size < kMinimumTcpHeaderSize) {
                 return;
             }
             {
@@ -137,6 +145,9 @@ void Decoder::decode_ipv4(const std::uint8_t* data, std::size_t size, std::size_
         case kIpProtocolUdp:
             if (transport_size < kUdpHeaderSize) {
                 result.status = DecodeStatus::Malformed;
+                return;
+            }
+            if (captured_size < kUdpHeaderSize) {
                 return;
             }
 
