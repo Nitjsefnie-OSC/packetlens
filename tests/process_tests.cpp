@@ -90,7 +90,7 @@ TEST_CASE("process counts frames that cannot be decoded toward the limit", "[pro
     FakeSource source({too_short, ethernet(20)});
     std::ostringstream out;
     CHECK(process(source, out, 1) == 1);
-    CHECK(out.str() == "00:00:00.000000 [incomplete Ethernet header], captured 10 bytes\n");
+    CHECK(out.str() == "00:00:00.000000 [incomplete Ethernet header], captured 10 bytes [malformed]\n");
     CHECK(source.reads == 1);
 }
 

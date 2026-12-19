@@ -7,9 +7,13 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <variant>
 
+using packetlens::DecodedPacket;
+using packetlens::DecodeStatus;
 using packetlens::NetworkProtocol;
+using packetlens::RawFrame;
 using packetlens::TcpInfo;
 using packetlens::TextFormatter;
 using packetlens::TransportProtocol;
@@ -32,67 +36,87 @@ namespace {
         return fmt::format("{:%H:%M:%S}.{:06}",
             fmt::gmtime(time), fractional_us);
     }
+
+    // Unsupported protocols get no mark: the line already shows the protocol.
+    std::string_view status_mark(DecodeStatus status) {
+        switch (status) {
+            case DecodeStatus::Truncated:
+                return " [truncated]";
+            case DecodeStatus::Malformed:
+                return " [malformed]";
+            case DecodeStatus::LaterFragment:
+                return " [later fragment]";
+            case DecodeStatus::Complete:
+            case DecodeStatus::Unsupported:
+                break;
+        }
+        return "";
+    }
+
+    std::string format_headers(const RawFrame& frame, const DecodedPacket& packet) {
+        const auto time = format_timestamp(frame.timestamp);
+
+        if (!packet.ethernet) {
+            return fmt::format(
+                "{} [incomplete Ethernet header], captured {} bytes",
+                time, frame.data.size()
+            );
+        }
+
+        if (packet.ipv4) {
+            const auto& ip = *packet.ipv4;
+            const auto source = format_ipv4(ip.source);
+            const auto destination = format_ipv4(ip.destination);
+
+            if (const auto* tcp = std::get_if<TcpInfo>(&packet.transport)) {
+                return fmt::format(
+                    "{} IP {}.{} > {}.{}: TCP, seq {}, ack {}",
+                    time,
+                    source, tcp->source_port,
+                    destination, tcp->destination_port,
+                    tcp->sequence_number,
+                    tcp->acknowledgment_number
+                );
+            }
+
+            if (const auto* udp = std::get_if<UdpInfo>(&packet.transport)) {
+                return fmt::format(
+                    "{} IP {}.{} > {}.{}: UDP, length {}",
+                    time,
+                    source, udp->source_port,
+                    destination, udp->destination_port,
+                    udp->length - 8
+                );
+            }
+
+            const auto protocol = packet.transport_protocol == TransportProtocol::ICMP
+                ? std::string("ICMP")
+                : fmt::format("proto {}", ip.protocol);
+
+            return fmt::format(
+                "{} IP {} > {}: {}, length {}",
+                time, source, destination,
+                protocol, ip.total_length
+            );
+        }
+
+        if (packet.network_protocol == NetworkProtocol::ARP) {
+            return fmt::format("{} ARP, captured {} bytes", time, frame.data.size());
+        }
+
+        if (packet.network_protocol == NetworkProtocol::IPv6) {
+            return fmt::format("{} IPv6, captured {} bytes", time, frame.data.size());
+        }
+
+        return fmt::format(
+            "{} Ethernet, ethertype 0x{:04x}, captured {} bytes",
+            time,
+            packet.ethernet->ether_type,
+            frame.data.size()
+        );
+    }
 }
 
 std::string TextFormatter::format(const RawFrame& frame, const DecodedPacket& packet) {
-    const auto time = format_timestamp(frame.timestamp);
-
-    if (!packet.ethernet) {
-        return fmt::format(
-            "{} [incomplete Ethernet header], captured {} bytes",
-            time, frame.data.size()
-        );
-    }
-
-    if (packet.ipv4) {
-        const auto& ip = *packet.ipv4;
-        const auto source = format_ipv4(ip.source);
-        const auto destination = format_ipv4(ip.destination);
-
-        if (const auto* tcp = std::get_if<TcpInfo>(&packet.transport)) {
-            return fmt::format(
-                "{} IP {}.{} > {}.{}: TCP, seq {}, ack {}",
-                time,
-                source, tcp->source_port,
-                destination, tcp->destination_port,
-                tcp->sequence_number,
-                tcp->acknowledgment_number
-            );
-        }
-
-        if (const auto* udp = std::get_if<UdpInfo>(&packet.transport)) {
-            return fmt::format(
-                "{} IP {}.{} > {}.{}: UDP, length {}",
-                time,
-                source, udp->source_port,
-                destination, udp->destination_port,
-                udp->length - 8
-            );
-        }
-
-        const auto protocol = packet.transport_protocol == TransportProtocol::ICMP
-            ? std::string("ICMP")
-            : fmt::format("proto {}", ip.protocol);
-
-        return fmt::format(
-            "{} IP {} > {}: {}, length {}",
-            time, source, destination,
-            protocol, ip.total_length
-        );
-    }
-
-    if (packet.network_protocol == NetworkProtocol::ARP) {
-        return fmt::format("{} ARP, captured {} bytes", time, frame.data.size());
-    }
-
-    if (packet.network_protocol == NetworkProtocol::IPv6) {
-        return fmt::format("{} IPv6, captured {} bytes", time, frame.data.size());
-    }
-
-    return fmt::format(
-        "{} Ethernet, ethertype 0x{:04x}, captured {} bytes",
-        time,
-        packet.ethernet->ether_type,
-        frame.data.size()
-    );
+    return format_headers(frame, packet).append(status_mark(packet.status));
 }
