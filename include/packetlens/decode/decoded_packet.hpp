@@ -25,7 +25,7 @@ namespace packetlens {
     /// Why decoding stopped.
     enum class DecodeStatus {
         Complete,       ///< All supported headers were decoded.
-        Truncated,      ///< The capture stored fewer bytes than the packet had.
+        Truncated,      ///< The capture is shorter than the packet. Captured headers are decoded.
         Malformed,      ///< A field is impossible, or a length exceeds the packet.
         Unsupported,    ///< The next protocol is not decoded.
         LaterFragment   ///< An IPv4 fragment without the transport header.
