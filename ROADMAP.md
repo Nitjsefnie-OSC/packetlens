@@ -51,7 +51,7 @@ Steps 1–7 lead to 1.0 and should be done in order. Steps 8–10 can be done in
 
 **Goal:** summarize a capture for people and scripts.
 
-- [ ] Count packets, bytes, protocols and decode results.
+- [x] Count packets, bytes, protocols and decode results (#48).
 - [ ] Add `--summary` with the top 10 flows by bytes.
 - [ ] Add `--summary --json` with a `schema_version` field.
 - [ ] Stop cleanly on Ctrl+C and print the summary, even on an idle interface.

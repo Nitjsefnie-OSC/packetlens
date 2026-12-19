@@ -21,6 +21,7 @@ add_library(packetlens_core STATIC
     src/packetlens/decode/decoder.cpp
     src/packetlens/output/text_formatter.cpp
     src/packetlens/process.cpp
+    src/packetlens/statistics.cpp
 )
 target_include_directories(packetlens_core PUBLIC ${PROJECT_SOURCE_DIR}/include)
 # PRIVATE: no public header includes fmt.
