@@ -56,6 +56,17 @@ RawFrame udp(std::size_t payload_size = 4) {
     return frame;
 }
 
+RawFrame icmp(std::uint8_t type = 8, std::uint8_t code = 0,
+             std::uint16_t identifier = 7, std::uint16_t sequence = 1) {
+    auto frame = ipv4(1, 8);
+    const auto start = 14 + 20;
+    frame.data[start] = type;
+    frame.data[start + 1] = code;
+    write16(frame, start + 4, identifier);
+    write16(frame, start + 6, sequence);
+    return frame;
+}
+
 DecodedPacket decode(const RawFrame& frame) { return Decoder{}.decode(frame); }
 
 bool has_tcp(const DecodedPacket& packet) {
@@ -64,6 +75,10 @@ bool has_tcp(const DecodedPacket& packet) {
 
 bool has_udp(const DecodedPacket& packet) {
     return std::holds_alternative<UdpInfo>(packet.transport);
+}
+
+bool has_icmp(const DecodedPacket& packet) {
+    return std::holds_alternative<IcmpInfo>(packet.transport);
 }
 
 bool has_no_transport(const DecodedPacket& packet) {
@@ -280,7 +295,46 @@ TEST_CASE("Decoder reads transport headers from initial IPv4 fragments", "[decod
 
 TEST_CASE("Decoder classifies ICMP and unknown IPv4 protocols", "[decoder][ipv4]") {
     CHECK(decode(ipv4(1, 8)).transport_protocol == TransportProtocol::ICMP);
+    CHECK(has_icmp(decode(ipv4(1, 8))));
     CHECK(decode(ipv4(253, 8)).transport_protocol == TransportProtocol::Unknown);
+}
+
+TEST_CASE("Decoder reads ICMP type, code and echo fields", "[decoder][icmp]") {
+    const auto echo_request = decode(icmp(8, 0, 0x1234, 0xabcd));
+    REQUIRE(has_icmp(echo_request));
+    CHECK(echo_request.transport_protocol == TransportProtocol::ICMP);
+    CHECK(echo_request.status == DecodeStatus::Complete);
+    const auto& request = std::get<IcmpInfo>(echo_request.transport);
+    CHECK(request.type == 8);
+    CHECK(request.code == 0);
+    CHECK(request.identifier == 0x1234);
+    CHECK(request.sequence == 0xabcd);
+
+    const auto echo_reply = decode(icmp(0, 0, 7, 1));
+    REQUIRE(has_icmp(echo_reply));
+    CHECK(std::get<IcmpInfo>(echo_reply.transport).type == 0);
+    CHECK(std::get<IcmpInfo>(echo_reply.transport).identifier == 7);
+    CHECK(std::get<IcmpInfo>(echo_reply.transport).sequence == 1);
+
+    // The identifier/sequence bytes mean something else in other messages,
+    // so only echo types carry them into the result.
+    const auto unreachable = decode(icmp(3, 3, 0x1234, 0xabcd));
+    REQUIRE(has_icmp(unreachable));
+    const auto& error = std::get<IcmpInfo>(unreachable.transport);
+    CHECK(error.type == 3);
+    CHECK(error.code == 3);
+    CHECK(error.identifier == 0);
+    CHECK(error.sequence == 0);
+
+    const auto unknown = decode(icmp(13, 0));
+    REQUIRE(has_icmp(unknown));
+    CHECK(std::get<IcmpInfo>(unknown.transport).type == 13);
+
+    SECTION("ICMP header shorter than eight bytes is malformed") {
+        const auto packet = decode(ipv4(1, 4));
+        CHECK(packet.status == DecodeStatus::Malformed);
+        CHECK(has_no_transport(packet));
+    }
 }
 
 TEST_CASE("Decoder has no state between calls and does not mutate input", "[decoder]") {
@@ -313,7 +367,6 @@ TEST_CASE("Decoder reports protocols it does not decode", "[decoder][status]") {
         CAPTURE(type);
         CHECK(status(ethernet(static_cast<std::uint16_t>(type))) == DecodeStatus::Unsupported);
     }
-    CHECK(status(ipv4(1, 8)) == DecodeStatus::Unsupported);
     CHECK(status(ipv4(253, 8)) == DecodeStatus::Unsupported);
 }
 
@@ -403,6 +456,23 @@ TEST_CASE("Decoder reads captured headers at every cut position", "[decoder][tru
     }
 }
 
+TEST_CASE("Decoder reads ICMP only once its whole header is captured", "[decoder][icmp][truncated]") {
+    const auto frame = icmp(8, 0, 7, 1);
+    for (std::size_t length = 0; length < frame.data.size(); ++length) {
+        CAPTURE(length);
+        const auto packet = decode(shorten(frame, length));
+        CHECK(packet.status == DecodeStatus::Truncated);
+        CHECK(packet.ethernet.has_value() == (length >= 14));
+        CHECK(packet.ipv4.has_value() == (length >= 34));
+        CHECK(has_icmp(packet) == (length >= 42));
+    }
+    const auto complete = decode(shorten(frame, frame.data.size()));
+    CHECK(complete.status == DecodeStatus::Complete);
+    REQUIRE(has_icmp(complete));
+    CHECK(std::get<IcmpInfo>(complete.transport).identifier == 7);
+    CHECK(std::get<IcmpInfo>(complete.transport).sequence == 1);
+}
+
 TEST_CASE("Decoder reads correct values from a shortened packet", "[decoder][truncated]") {
     const auto tcp_packet = decode(shorten(tcp(20, 24), 54)); // TCP options are missing.
     REQUIRE(tcp_packet.ipv4);
@@ -448,6 +518,8 @@ TEST_CASE("Decoder reports other reasons before a shortened payload", "[decoder]
     CHECK(decode(fragment).status == DecodeStatus::LaterFragment);
 
     const auto icmp = decode(shorten(ipv4(1, 100), 42));
-    CHECK(icmp.status == DecodeStatus::Unsupported);
+    CHECK(icmp.status == DecodeStatus::Truncated);
     CHECK(icmp.transport_protocol == TransportProtocol::ICMP);
+    REQUIRE(has_icmp(icmp));
+    CHECK(std::get<IcmpInfo>(icmp.transport).type == 0);
 }
