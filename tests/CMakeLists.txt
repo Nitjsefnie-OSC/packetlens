@@ -1,6 +1,7 @@
 add_executable(packetlens_tests
     cli/cli_tests.cpp
     decode/decoder_tests.cpp
+    detail/byte_utils_tests.cpp
     capture/pcap_source_tests.cpp
     output/text_formatter_tests.cpp
     process_tests.cpp
