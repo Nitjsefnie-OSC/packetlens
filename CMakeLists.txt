@@ -44,3 +44,15 @@ if(BUILD_TESTING)
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
     add_subdirectory(tests)
 endif()
+# Installation rules
+include(GNUInstallDirs)
+
+install(
+    TARGETS packetlens
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+install(
+    FILES docs/packetlens.1
+    DESTINATION ${CMAKE_INSTALL_MANDIR}/man1
+)

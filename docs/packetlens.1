@@ -1,0 +1,81 @@
+
+.TH PACKETLENS 1 "December 2026" "PacketLens 0.2.0" "User Commands"
+.SH NAME
+packetlens \- command-line network packet analyzer
+.SH SYNOPSIS
+.B packetlens
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B packetlens
+captures network packets from a specified network interface or reads
+packets from a PCAP capture file.
+It decodes packet headers and displays a textual summary of the packets.
+.SH OPTIONS
+.TP
+.BR \-i ", " \-\-interface " " \fIname\fR
+Capture packets from the specified network interface.
+.TP
+.BR \-r ", " \-\-read " " \fIfile\fR
+Read packets from the specified PCAP file.
+.TP
+.BR \-c ", " \-\-count " " \fInumber\fR
+Stop after processing the specified number of packets.
+A value of 0 means unlimited packets.
+.TP
+.BR \-h ", " \-\-help
+Display the help message and exit.
+.TP
+.BR \-V ", " \-\-version
+Display version information and exit.
+.SH OUTPUT
+PacketLens displays decoded packet information, including timestamps,
+network addresses, transport protocols, and relevant header fields.
+Timestamps are displayed in UTC.
+Packets with incomplete or problematic headers may include status
+markers such as:
+.TP
+.B [truncated]
+The captured packet does not contain all required data.
+.TP
+.B [malformed]
+The packet contains malformed data.
+.TP
+.B [later fragment]
+The packet is a later fragment of a fragmented packet.
+.SH REQUIREMENTS
+Live packet capture uses Linux raw packet sockets and requires
+appropriate privileges, such as root access or the CAP_NET_RAW capability.
+The specified network interface must exist.
+.SH EXIT STATUS
+.TP
+.B 0
+Successful execution, including displaying help or version information.
+.TP
+.B 1
+An error occurred, such as invalid command-line arguments or a
+packet capture failure.
+.SH EXAMPLES
+Capture packets from interface eth0:
+.PP
+.B packetlens --interface eth0
+.PP
+Read packets from a PCAP file:
+.PP
+.B packetlens --read capture.pcap
+.PP
+Capture 100 packets from interface eth0:
+.PP
+.B packetlens --interface eth0 --count 100
+.PP
+Display help:
+.PP
+.B packetlens --help
+.PP
+Display version:
+.PP
+.B packetlens --version
+.SH NOTES
+Exactly one input source must be specified when capturing or reading
+packets. The --interface and --read options cannot be used together.
+.SH SEE ALSO
+.BR tcpdump (8)
