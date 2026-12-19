@@ -61,20 +61,20 @@ namespace {
 
     std::string format_headers(const RawFrame& frame, const DecodedPacket& packet,
                                const FormatOptions& options) {
-        const auto time = format_timestamp(frame.timestamp);
+        auto prefix = format_timestamp(frame.timestamp);
 
         if (!packet.ethernet) {
             return fmt::format(
                 "{} [incomplete Ethernet header], captured {} bytes",
-                time, frame.data.size()
+                prefix, frame.data.size()
             );
         }
 
-        const std::string eth_prefix = options.showEthernet
-            ? fmt::format("{} > {} ",
-                          format_mac(packet.ethernet->source),
-                          format_mac(packet.ethernet->destination))
-            : "";
+        if (options.showEthernet) {
+            prefix += fmt::format(" {} > {}",
+                                  format_mac(packet.ethernet->source),
+                                  format_mac(packet.ethernet->destination));
+        }
 
         if (packet.ipv4) {
             const auto& ip = *packet.ipv4;
@@ -83,8 +83,8 @@ namespace {
 
             if (const auto* tcp = std::get_if<TcpInfo>(&packet.transport)) {
                 return fmt::format(
-                    "{} {}IP {}.{} > {}.{}: TCP, seq {}, ack {}",
-                    time, eth_prefix,
+                    "{} IP {}.{} > {}.{}: TCP, seq {}, ack {}",
+                    prefix,
                     source, tcp->source_port,
                     destination, tcp->destination_port,
                     tcp->sequence_number,
@@ -94,8 +94,8 @@ namespace {
 
             if (const auto* udp = std::get_if<UdpInfo>(&packet.transport)) {
                 return fmt::format(
-                    "{} {}IP {}.{} > {}.{}: UDP, length {}",
-                    time, eth_prefix,
+                    "{} IP {}.{} > {}.{}: UDP, length {}",
+                    prefix,
                     source, udp->source_port,
                     destination, udp->destination_port,
                     udp->length - 8
@@ -107,23 +107,23 @@ namespace {
                 : fmt::format("proto {}", ip.protocol);
 
             return fmt::format(
-                "{} {}IP {} > {}: {}, length {}",
-                time, eth_prefix, source, destination,
+                "{} IP {} > {}: {}, length {}",
+                prefix, source, destination,
                 protocol, ip.total_length
             );
         }
 
         if (packet.network_protocol == NetworkProtocol::ARP) {
-            return fmt::format("{} {}ARP, captured {} bytes", time, eth_prefix, frame.data.size());
+            return fmt::format("{} ARP, captured {} bytes", prefix, frame.data.size());
         }
 
         if (packet.network_protocol == NetworkProtocol::IPv6) {
-            return fmt::format("{} {}IPv6, captured {} bytes", time, eth_prefix, frame.data.size());
+            return fmt::format("{} IPv6, captured {} bytes", prefix, frame.data.size());
         }
 
         return fmt::format(
             "{} Ethernet, ethertype 0x{:04x}, captured {} bytes",
-            time,
+            prefix,
             packet.ethernet->ether_type,
             frame.data.size()
         );

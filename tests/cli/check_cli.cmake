@@ -2,7 +2,8 @@
 #
 # Required: PROGRAM, EXPECTED_EXIT, EXPECTED_STDERR (a regular expression),
 #           and either INPUT or ARGUMENTS
-# Optional: EXPECTED_STDOUT_FILE. Without it, stdout must be empty.
+# Optional: EXTRA_ARGUMENTS appends arguments to the command.
+#           EXPECTED_STDOUT_FILE. Without it, stdout must be empty.
 #           WRITE_STDOUT_TO sends stdout to a file instead of checking it.
 
 if(NOT DEFINED ARGUMENTS)
