@@ -22,7 +22,7 @@ namespace packetlens {
         Unknown
     };
 
-    /// Why decoding stopped.
+    /// Why decoding stopped. LaterFragment must stay last: Statistics uses it as the array size.
     enum class DecodeStatus {
         Complete,       ///< All supported headers were decoded.
         Truncated,      ///< The capture is shorter than the packet. Captured headers are decoded.

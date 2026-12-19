@@ -4,6 +4,7 @@ add_executable(packetlens_tests
     capture/pcap_source_tests.cpp
     output/text_formatter_tests.cpp
     process_tests.cpp
+    statistics_tests.cpp
 )
 target_link_libraries(packetlens_tests PRIVATE packetlens_core Catch2::Catch2WithMain)
 target_compile_options(packetlens_tests PRIVATE ${PACKETLENS_WARNINGS})
