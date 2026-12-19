@@ -178,9 +178,28 @@ void Decoder::decode_ipv4(std::span<const std::uint8_t> data, std::size_t origin
             break;
 
         case kIpProtocolIcmp:
-            result.transport_protocol =
-                TransportProtocol::ICMP;
-            result.status = DecodeStatus::Unsupported;
+            result.transport_protocol = TransportProtocol::ICMP;
+            if (transport_size < kIcmpHeaderSize) {
+                result.status = DecodeStatus::Malformed;
+                return;
+            }
+            if (transport.size() < kIcmpHeaderSize) {
+                return;
+            }
+
+            {
+                IcmpInfo icmp{};
+                icmp.type = transport[0];
+                icmp.code = transport[1];
+                // Only echo messages carry an identifier and sequence number;
+                // the same bytes mean something else (or nothing) in others.
+                if (icmp.type == 0 || icmp.type == 8) {
+                    icmp.identifier = read_u16_be(transport, 4);
+                    icmp.sequence = read_u16_be(transport, 6);
+                }
+
+                result.transport = icmp;
+            }
             break;
 
         default:

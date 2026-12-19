@@ -22,7 +22,7 @@ namespace packetlens {
         Unknown
     };
 
-    /// Why decoding stopped.
+    /// Why decoding stopped. LaterFragment must stay last: Statistics uses it as the array size.
     enum class DecodeStatus {
         Complete,       ///< All supported headers were decoded.
         Truncated,      ///< The capture is shorter than the packet. Captured headers are decoded.
@@ -68,13 +68,23 @@ namespace packetlens {
         std::uint16_t length;
     };
 
+    class IcmpInfo{
+    public:
+        std::uint8_t type;
+        std::uint8_t code;
+        /// Echo identifier; meaningful only for echo types (0 and 8), zero otherwise.
+        std::uint16_t identifier;
+        /// Echo sequence number; meaningful only for echo types (0 and 8), zero otherwise.
+        std::uint16_t sequence;
+    };
+
     class DecodedPacket{
     public:
         std::optional<EthernetInfo> ethernet;
         std::optional<IPv4Info> ipv4;
 
-        /// Holds std::monostate when no TCP or UDP header was decoded.
-        std::variant<std::monostate, TcpInfo, UdpInfo> transport;
+        /// Holds std::monostate when no TCP, UDP or ICMP header was decoded.
+        std::variant<std::monostate, TcpInfo, UdpInfo, IcmpInfo> transport;
 
         NetworkProtocol network_protocol{NetworkProtocol::Unknown};
         TransportProtocol transport_protocol{TransportProtocol::None};
