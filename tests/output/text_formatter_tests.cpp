@@ -1,6 +1,7 @@
 #include <packetlens/output/text_formatter.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <string>
 
 using namespace packetlens;
 
@@ -77,5 +78,54 @@ TEST_CASE("Formatter names ARP, IPv6 and ICMP packets", "[formatter]") {
         packet.ipv4->total_length = 28;
         CHECK(TextFormatter::format(frame, packet) ==
               "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: ICMP, length 28");
+    }
+}
+
+TEST_CASE("Formatter marks packets that were not fully decoded", "[formatter]") {
+    const std::string line = "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: proto 6, length 40";
+    RawFrame frame;
+    frame.timestamp = std::chrono::system_clock::time_point{};
+    DecodedPacket packet;
+    packet.ethernet = EthernetInfo{};
+    packet.ipv4 = IPv4Info{};
+    packet.ipv4->source = {192, 0, 2, 1};
+    packet.ipv4->destination = {198, 51, 100, 2};
+    packet.ipv4->protocol = 6;
+    packet.ipv4->total_length = 40;
+    const auto format = [&](DecodeStatus status) {
+        packet.status = status;
+        return TextFormatter::format(frame, packet);
+    };
+    CHECK(format(DecodeStatus::Complete) == line);
+    CHECK(format(DecodeStatus::Unsupported) == line);
+    CHECK(format(DecodeStatus::Truncated) == line + " [truncated]");
+    CHECK(format(DecodeStatus::Malformed) == line + " [malformed]");
+    CHECK(format(DecodeStatus::LaterFragment) == line + " [later fragment]");
+}
+
+TEST_CASE("Formatter adds the mark after every kind of line", "[formatter]") {
+    RawFrame frame;
+    frame.timestamp = std::chrono::system_clock::time_point{};
+    frame.data.resize(10);
+    DecodedPacket packet;
+    packet.status = DecodeStatus::Truncated;
+    SECTION("incomplete Ethernet header") {
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 [incomplete Ethernet header], captured 10 bytes [truncated]");
+    }
+    SECTION("incomplete IPv4 header") {
+        packet.ethernet = EthernetInfo{};
+        packet.ethernet->ether_type = 0x0800;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 Ethernet, ethertype 0x0800, captured 10 bytes [truncated]");
+    }
+    SECTION("TCP") {
+        packet.ethernet = EthernetInfo{};
+        packet.ipv4 = IPv4Info{};
+        packet.ipv4->source = {192, 0, 2, 1};
+        packet.ipv4->destination = {198, 51, 100, 2};
+        packet.transport = TcpInfo{49153, 443, 1, 1, 20};
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 1, ack 1 [truncated]");
     }
 }

@@ -63,6 +63,14 @@ Output:
 Each line shows the UTC timestamp to microsecond precision, source and destination
 IPv4 addresses and ports, protocol, and UDP payload length in bytes.
 
+A mark at the end of a line means that the packet was not fully decoded:
+
+| Mark | Meaning |
+| --- | --- |
+| `[truncated]` | The capture stored only the first part of the packet |
+| `[malformed]` | The packet has an impossible header field or length |
+| `[later fragment]` | An IP fragment without the TCP or UDP header |
+
 | Option | Description |
 | --- | --- |
 | `-i, --interface <name>` | Network interface to capture from |
