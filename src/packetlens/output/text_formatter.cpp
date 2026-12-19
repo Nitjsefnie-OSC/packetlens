@@ -12,6 +12,7 @@
 
 using packetlens::DecodedPacket;
 using packetlens::DecodeStatus;
+using packetlens::IcmpInfo;
 using packetlens::NetworkProtocol;
 using packetlens::RawFrame;
 using packetlens::TcpInfo;
@@ -86,6 +87,38 @@ namespace {
                     source, udp->source_port,
                     destination, udp->destination_port,
                     udp->length - 8
+                );
+            }
+
+            if (const auto* icmp = std::get_if<IcmpInfo>(&packet.transport)) {
+                std::string kind;
+                std::string detail;
+                switch (icmp->type) {
+                    case 0:
+                        kind = "echo reply";
+                        detail = fmt::format(", id {}, seq {}", icmp->identifier, icmp->sequence);
+                        break;
+                    case 8:
+                        kind = "echo request";
+                        detail = fmt::format(", id {}, seq {}", icmp->identifier, icmp->sequence);
+                        break;
+                    case 3:
+                        kind = "destination unreachable";
+                        detail = fmt::format(", code {}", icmp->code);
+                        break;
+                    case 11:
+                        kind = "time exceeded";
+                        detail = fmt::format(", code {}", icmp->code);
+                        break;
+                    default:
+                        kind = fmt::format("type {}", icmp->type);
+                        detail = fmt::format(", code {}", icmp->code);
+                        break;
+                }
+                return fmt::format(
+                    "{} IP {} > {}: ICMP {}{}, length {}",
+                    time, source, destination,
+                    kind, detail, ip.total_length
                 );
             }
 

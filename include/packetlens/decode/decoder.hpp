@@ -22,6 +22,9 @@ namespace packetlens {
     /// UDP fixed 8-byte header
     constexpr std::size_t kUdpHeaderSize = 8;
 
+    /// ICMP fixed 8-byte header
+    constexpr std::size_t kIcmpHeaderSize = 8;
+
     /// Ethernet EtherType values.
     constexpr std::uint16_t kEtherTypeIpv4 = 0x0800;
     constexpr std::uint16_t kEtherTypeIpv6 = 0x86DD;

@@ -81,6 +81,50 @@ TEST_CASE("Formatter names ARP, IPv6 and ICMP packets", "[formatter]") {
     }
 }
 
+TEST_CASE("Formatter prints ICMP message kinds", "[formatter]") {
+    RawFrame frame;
+    frame.timestamp = std::chrono::system_clock::time_point{};
+    DecodedPacket packet;
+    packet.ethernet = EthernetInfo{};
+    packet.network_protocol = NetworkProtocol::IPv4;
+    packet.transport_protocol = TransportProtocol::ICMP;
+    packet.ipv4 = IPv4Info{};
+    packet.ipv4->source = {192, 0, 2, 1};
+    packet.ipv4->destination = {198, 51, 100, 2};
+    packet.ipv4->protocol = 1;
+
+    SECTION("echo request shows identifier and sequence") {
+        packet.transport = IcmpInfo{8, 0, 7, 1};
+        packet.ipv4->total_length = 84;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: ICMP echo request, id 7, seq 1, length 84");
+    }
+    SECTION("echo reply shows identifier and sequence") {
+        packet.transport = IcmpInfo{0, 0, 7, 1};
+        packet.ipv4->total_length = 84;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: ICMP echo reply, id 7, seq 1, length 84");
+    }
+    SECTION("destination unreachable shows the code") {
+        packet.transport = IcmpInfo{3, 3, 0, 0};
+        packet.ipv4->total_length = 56;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: ICMP destination unreachable, code 3, length 56");
+    }
+    SECTION("time exceeded shows the code") {
+        packet.transport = IcmpInfo{11, 1, 0, 0};
+        packet.ipv4->total_length = 56;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: ICMP time exceeded, code 1, length 56");
+    }
+    SECTION("types outside the table are shown as numbers") {
+        packet.transport = IcmpInfo{13, 0, 0, 0};
+        packet.ipv4->total_length = 40;
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: ICMP type 13, code 0, length 40");
+    }
+}
+
 TEST_CASE("Formatter marks packets that were not fully decoded", "[formatter]") {
     const std::string line = "00:00:00.000000 IP 192.0.2.1 > 198.51.100.2: proto 6, length 40";
     RawFrame frame;
