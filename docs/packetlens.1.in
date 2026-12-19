@@ -1,0 +1,116 @@
+.TH PACKETLENS 1 "December 2026" "PacketLens @PROJECT_VERSION@" "User Commands"
+.SH NAME
+packetlens \- command-line network packet analyzer
+.SH SYNOPSIS
+.B packetlens
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B packetlens
+captures network packets from a specified network interface or reads
+packets from a PCAP capture file.
+It decodes packet headers and displays a textual summary of the packets.
+.SH OPTIONS
+.TP
+.BR \-i ", " \-\-interface " " \fIname\fR
+Capture packets from the specified network interface.
+.TP
+.BR \-r ", " \-\-read " " \fIfile\fR
+Read packets from the specified PCAP file.
+.TP
+.BR \-c ", " \-\-count " " \fInumber\fR
+Stop after processing the specified number of packets.
+A value of 0 means unlimited packets.
+.TP
+.BR \-h ", " \-\-help
+Display the help message and exit.
+.TP
+.BR \-V ", " \-\-version
+Display version information and exit.
+.SH OUTPUT
+Each output line contains a UTC timestamp with microsecond precision,
+the source and destination IPv4 addresses and ports, the protocol,
+and relevant packet information.
+.PP
+For example:
+.PP
+.nf
+22:13:20.000000 IP 192.0.2.1.40000 > 198.51.100.2.9000: UDP, length 17
+.fi
+.PP
+The parts of this line are:
+.TP
+.B 22:13:20.000000
+UTC timestamp with microsecond precision.
+.TP
+.B IP
+Indicates an IPv4 packet.
+.TP
+.B 192.0.2.1.40000
+Source IPv4 address and port.
+.TP
+.B >
+Separates the source and destination.
+.TP
+.B 198.51.100.2.9000
+Destination IPv4 address and port.
+.TP
+.B UDP
+Transport protocol.
+.TP
+.B length 17
+UDP payload length in bytes.
+.PP
+A mark at the end of a line means that the packet was not fully decoded:
+.TP
+.B [truncated]
+The capture stored only the first part of the packet.
+.TP
+.B [malformed]
+The packet has an impossible header field or length.
+.TP
+.B [later fragment]
+An IP fragment without the TCP or UDP header.
+.SH REQUIREMENTS
+Live packet capture uses Linux raw packet sockets and requires
+the CAP_NET_RAW capability.
+Root privileges can be used, or the capability can be granted
+to the installed executable with:
+.PP
+.nf
+sudo setcap cap_net_raw+ep /path/to/packetlens
+.fi
+.PP
+The specified network interface must exist.
+.SH EXIT STATUS
+.TP
+.B 0
+Successful execution, including displaying help or version information.
+.TP
+.B 1
+An error occurred, such as invalid command-line arguments or a
+packet capture failure.
+.SH EXAMPLES
+Capture packets from interface eth0:
+.PP
+.B packetlens --interface eth0
+.PP
+Read packets from a PCAP file:
+.PP
+.B packetlens --read capture.pcap
+.PP
+Capture 100 packets from interface eth0:
+.PP
+.B packetlens --interface eth0 --count 100
+.PP
+Display help:
+.PP
+.B packetlens --help
+.PP
+Display version:
+.PP
+.B packetlens --version
+.SH NOTES
+Exactly one input source must be specified when capturing or reading
+packets. The --interface and --read options cannot be used together.
+.SH SEE ALSO
+.BR tcpdump (8)
