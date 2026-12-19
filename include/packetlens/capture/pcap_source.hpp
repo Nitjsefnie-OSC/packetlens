@@ -3,6 +3,7 @@
 
 #include <packetlens/capture/packet_source.hpp>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <cstdint>
@@ -21,9 +22,9 @@ namespace packetlens {
 
         /// Throws std::runtime_error with the file name before the message.
         [[noreturn]] void fail(const std::string& message) const;
-        void parse_magic(const std::uint8_t* data);
-        std::uint16_t read_u16(const std::uint8_t* data, std::size_t offset) const;
-        std::uint32_t read_u32(const std::uint8_t* data, std::size_t offset) const;
+        void parse_magic(std::span<const std::uint8_t> data);
+        std::uint16_t read_u16(std::span<const std::uint8_t> data, std::size_t offset) const;
+        std::uint32_t read_u32(std::span<const std::uint8_t> data, std::size_t offset) const;
     public:
         explicit PcapSource(std::string_view file_name);
 

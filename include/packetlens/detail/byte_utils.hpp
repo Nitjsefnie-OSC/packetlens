@@ -3,16 +3,17 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <span>
 
 namespace packetlens {
     /**
      * Reads a 16-bit uint in big-endian byte order.
      * 
-     * @param data Pointer to the byte buffer.
+     * @param data Bytes to read from. The caller checks that the value fits.
      * @param offset Offset of the first byte to read.
      */
     inline std::uint16_t read_u16_be(
-        const std::uint8_t* data,
+        std::span<const std::uint8_t> data,
         std::size_t offset
     ) {
         return (static_cast<std::uint16_t>(data[offset]) << 8)
@@ -22,11 +23,11 @@ namespace packetlens {
     /**
      * Reads a 32-bit uint from a buffer in big-endian byte order.
      * 
-     * @param data Pointer to the byte buffer.
+     * @param data Bytes to read from. The caller checks that the value fits.
      * @param offset Offset of the first byte to read.
      */
     inline std::uint32_t read_u32_be(
-        const std::uint8_t* data,
+        std::span<const std::uint8_t> data,
         std::size_t offset
     ) {
         return (static_cast<std::uint32_t>(data[offset]) << 24)
@@ -36,7 +37,7 @@ namespace packetlens {
     }
 
     inline std::uint16_t read_u16_le(
-        const std::uint8_t* data,
+        std::span<const std::uint8_t> data,
         std::size_t offset
     ) {
         return static_cast<std::uint16_t>(data[offset])
@@ -44,7 +45,7 @@ namespace packetlens {
     }
 
     inline std::uint32_t read_u32_le(
-        const std::uint8_t* data,
+        std::span<const std::uint8_t> data,
         std::size_t offset
     ) {
         return static_cast<std::uint32_t>(data[offset])

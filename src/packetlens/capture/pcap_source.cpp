@@ -25,7 +25,7 @@ void PcapSource::fail(const std::string& message) const {
     throw std::runtime_error(file_name_ + ": " + message);
 }
 
-void PcapSource::parse_magic(const std::uint8_t* data) {
+void PcapSource::parse_magic(std::span<const std::uint8_t> data) {
     if (data[0] == 0xd4 && 
         data[1] == 0xc3 && 
         data[2] == 0xb2 && 
@@ -67,7 +67,7 @@ void PcapSource::parse_magic(const std::uint8_t* data) {
 }
 
 std::uint16_t PcapSource::read_u16(
-    const std::uint8_t* data,
+    std::span<const std::uint8_t> data,
     std::size_t offset
 ) const {
     return byte_order_ == ByteOrder::LittleEndian
@@ -76,7 +76,7 @@ std::uint16_t PcapSource::read_u16(
 }
 
 std::uint32_t PcapSource::read_u32(
-    const std::uint8_t* data,
+    std::span<const std::uint8_t> data,
     std::size_t offset
 ) const {
     return byte_order_ == ByteOrder::LittleEndian
@@ -102,10 +102,10 @@ bool PcapSource::receive(RawFrame& frame) {
             fail("truncated PCAP record header");
         }
 
-        const auto seconds = read_u32(header.data(), 0);
-        const auto fraction = read_u32(header.data(), 4);
-        const auto captured_length = read_u32(header.data(), 8);
-        const auto original_length = read_u32(header.data(), 12);
+        const auto seconds = read_u32(header, 0);
+        const auto fraction = read_u32(header, 4);
+        const auto captured_length = read_u32(header, 8);
+        const auto original_length = read_u32(header, 12);
         const bool microseconds = timestamp_precision_ == TimestampPrecision::Microseconds;
         if (fraction >= (microseconds ? 1000000u : 1000000000u)) {
             fail("invalid PCAP timestamp fraction");
@@ -166,22 +166,22 @@ void PcapSource::open() {
             fail("failed to read PCAP header");
         }
 
-        parse_magic(header.data());
+        parse_magic(header);
 
-        const auto major = read_u16(header.data(), 4);
-        const auto minor = read_u16(header.data(), 6);
+        const auto major = read_u16(header, 4);
+        const auto minor = read_u16(header, 6);
         if (major != SUPPORTED_MAJOR || minor != SUPPORTED_MINOR) {
             fail(
                 "unsupported PCAP version: " + std::to_string(major) +
                 "." + std::to_string(minor));
         }
 
-        snaplen_ = read_u32(header.data(), 16);
+        snaplen_ = read_u32(header, 16);
         if (snaplen_ == 0) {
             fail("invalid PCAP snaplen: 0");
         }
 
-        const auto linktype = read_u32(header.data(), 20) & LINKTYPE_MASK;
+        const auto linktype = read_u32(header, 20) & LINKTYPE_MASK;
         if (linktype != LINKTYPE_ETHERNET) {
             fail(
                 "unsupported PCAP link type: " + std::to_string(linktype));
