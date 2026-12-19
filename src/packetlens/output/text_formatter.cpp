@@ -130,7 +130,7 @@ namespace {
                 }
                 return fmt::format(
                     "{} IP {} > {}: ICMP {}{}, length {}",
-                    time, source, destination,
+                    prefix, source, destination,
                     kind, detail, ip.total_length
                 );
             }
