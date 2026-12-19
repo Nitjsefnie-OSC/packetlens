@@ -13,6 +13,7 @@ namespace packetlens{
 
         bool showHelp{false};
         bool showVersion{false};
+        bool showEthernet{false};
     };
 }
 

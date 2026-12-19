@@ -2,6 +2,7 @@
 #define PROCESS_HPP
 
 #include <packetlens/capture/packet_source.hpp>
+#include <packetlens/output/text_formatter.hpp>
 
 #include <cstddef>
 #include <iosfwd>
@@ -14,10 +15,12 @@ namespace packetlens {
      * passed on, and lines written before them stay in the output.
      *
      * @param limit Stop after this many frames; 0 means no limit
+     * @param options Output switches passed to the text formatter
      * @throws std::runtime_error if writing or flushing the output fails
      * @return Number of processed frames, including those that could not be decoded
      */
-    std::size_t process(PacketSource& source, std::ostream& out, std::size_t limit);
+    std::size_t process(PacketSource& source, std::ostream& out, std::size_t limit,
+                        const FormatOptions& options = {});
 }
 
 #endif

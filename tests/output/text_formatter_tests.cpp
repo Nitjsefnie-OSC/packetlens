@@ -129,3 +129,29 @@ TEST_CASE("Formatter adds the mark after every kind of line", "[formatter]") {
               "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 1, ack 1 [truncated]");
     }
 }
+
+TEST_CASE("Formatter optionally shows Ethernet addresses after the timestamp", "[formatter]") {
+    RawFrame frame;
+    frame.timestamp = std::chrono::system_clock::time_point{};
+    frame.data.resize(42);
+    DecodedPacket packet;
+    packet.ethernet = EthernetInfo{};
+    packet.ethernet->source = {2, 0, 0, 0, 0, 1};
+    packet.ethernet->destination = {2, 0, 0, 0, 0, 2};
+    packet.ipv4 = IPv4Info{};
+    packet.ipv4->source = {192, 0, 2, 1};
+    packet.ipv4->destination = {198, 51, 100, 2};
+    packet.transport = UdpInfo{40000, 9000, 25};
+
+    CHECK(TextFormatter::format(frame, packet, FormatOptions{true}) ==
+          "00:00:00.000000 02:00:00:00:00:01 > 02:00:00:00:00:02 "
+          "IP 192.0.2.1.40000 > 198.51.100.2.9000: UDP, length 17");
+    CHECK(TextFormatter::format(frame, packet) ==
+          "00:00:00.000000 IP 192.0.2.1.40000 > 198.51.100.2.9000: UDP, length 17");
+
+    SECTION("an incomplete Ethernet header never gains addresses") {
+        packet.ethernet.reset();
+        CHECK(TextFormatter::format(frame, packet, FormatOptions{true}) ==
+              "00:00:00.000000 [incomplete Ethernet header], captured 42 bytes");
+    }
+}

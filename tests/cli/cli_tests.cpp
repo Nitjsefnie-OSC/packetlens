@@ -41,6 +41,7 @@ TEST_CASE("CLI accepts an interface with default options", "[cli]") {
     CHECK(options.packet_count == 0);
     CHECK_FALSE(options.showHelp);
     CHECK_FALSE(options.showVersion);
+    CHECK_FALSE(options.showEthernet);
 }
 
 TEST_CASE("CLI parses short and long option values", "[cli]") {
@@ -53,6 +54,11 @@ TEST_CASE("CLI parses short and long option values", "[cli]") {
         const auto options = parse({"--interface=eth0", "--count=42"});
         CHECK(options.interface == "eth0");
         CHECK(options.packet_count == 42);
+    }
+    SECTION("ethernet") {
+        CHECK(parse({"-i", "lo", "-e"}).showEthernet);
+        CHECK(parse({"--interface", "lo", "--ethernet"}).showEthernet);
+        CHECK(parse({"-r", "capture.pcap", "--ethernet"}).showEthernet);
     }
     SECTION("file input") {
         const auto options = parse({"-r", "capture.pcap"});

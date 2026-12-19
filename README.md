@@ -76,6 +76,7 @@ A mark at the end of a line means that the packet was not fully decoded:
 | `-i, --interface <name>` | Network interface to capture from |
 | `-r, --read <file>` | Read Ethernet packets from a classic PCAP file |
 | `-c, --count <number>` | Stop after N packets; 0 means unlimited |
+| `-e, --ethernet` | Show source and destination MAC addresses after the timestamp |
 | `-h, --help` | Show help |
 | `-V, --version` | Show version |
 

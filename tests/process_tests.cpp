@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+using packetlens::FormatOptions;
 using packetlens::PacketSource;
 using packetlens::RawFrame;
 using packetlens::process;
@@ -43,6 +44,34 @@ RawFrame ethernet(std::size_t size) {
     frame.data.resize(size);
     frame.data.at(12) = 0x88;
     frame.data.at(13) = 0xb5;
+    return frame;
+}
+
+// A complete UDP/IPv4 frame: src 02:00:00:00:00:01, dst 02:00:00:00:00:02.
+RawFrame udp_frame() {
+    RawFrame frame;
+    frame.data.assign(42, 0);
+    frame.data[0] = 2;
+    frame.data[5] = 2;
+    frame.data[6] = 2;
+    frame.data[11] = 1;
+    frame.data[12] = 0x08;
+    frame.data[14] = 0x45;
+    frame.data[17] = 28;
+    frame.data[22] = 64;
+    frame.data[23] = 17;
+    frame.data[26] = 192;
+    frame.data[28] = 2;
+    frame.data[29] = 1;
+    frame.data[30] = 198;
+    frame.data[31] = 51;
+    frame.data[32] = 100;
+    frame.data[33] = 2;
+    frame.data[34] = 0x9c;
+    frame.data[35] = 0x40;
+    frame.data[36] = 0x23;
+    frame.data[37] = 0x28;
+    frame.data[39] = 8;
     return frame;
 }
 
@@ -117,6 +146,21 @@ TEST_CASE("process stops at the first failed write", "[process]") {
     std::ostream out(&buffer);
     CHECK_THROWS_AS(process(source, out, 0), std::runtime_error);
     CHECK(source.reads == 1);
+}
+
+TEST_CASE("process shows Ethernet addresses only when asked", "[process]") {
+    FakeSource with_option({udp_frame()});
+    std::ostringstream with_out;
+    CHECK(process(with_option, with_out, 0, FormatOptions{true}) == 1);
+    CHECK(with_out.str() ==
+          "00:00:00.000000 02:00:00:00:00:01 > 02:00:00:00:00:02 "
+          "IP 192.0.2.1.40000 > 198.51.100.2.9000: UDP, length 0\n");
+
+    FakeSource plain({udp_frame()});
+    std::ostringstream plain_out;
+    CHECK(process(plain, plain_out, 0) == 1);
+    CHECK(plain_out.str() ==
+          "00:00:00.000000 IP 192.0.2.1.40000 > 198.51.100.2.9000: UDP, length 0\n");
 }
 
 TEST_CASE("process reports output that cannot be flushed", "[process]") {
