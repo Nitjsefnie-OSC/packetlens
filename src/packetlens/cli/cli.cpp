@@ -32,6 +32,7 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
         {"filter",    required_argument, nullptr, 'f'},
         {"output",    required_argument, nullptr, 'o'},
         {"count",     required_argument, nullptr, 'c'},
+        {"ethernet",  no_argument,       nullptr, 'e'},
         {"json",      no_argument,       nullptr, 'j'},
         {"quiet",     no_argument,       nullptr, 'q'},
         {"verbose",   no_argument,       nullptr, 'v'},
@@ -40,7 +41,7 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
         {nullptr,     0,                 nullptr,  0}
     };
 
-    constexpr const char* shortOptions = ":i:r:f:o:c:jqvhV";
+    constexpr const char* shortOptions = ":i:r:f:o:c:jqevhV";
 
     while (true) {
         const int option = getopt_long(
@@ -78,6 +79,9 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
             options.packet_count = count;
             break;
         }
+        case 'e':
+            options.showEthernet = true;
+            break;
         case 'j':
             throw_unsupported_option("--json");
         case 'q':
@@ -158,6 +162,7 @@ void CliParser::printHelp(std::string_view programName)
         << "\n"
         << "Other:\n"
         << "  -c, --count <number>     Stop after N packets (0 = unlimited)\n"
+        << "  -e, --ethernet           Show source and destination MAC addresses\n"
         << "  -h, --help               Show this help message\n"
         << "  -V, --version            Show version information\n";
 }

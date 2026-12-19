@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+using packetlens::FormatOptions;
 using packetlens::PacketSource;
 using packetlens::RawFrame;
 using packetlens::process;
@@ -117,6 +118,21 @@ TEST_CASE("process stops at the first failed write", "[process]") {
     std::ostream out(&buffer);
     CHECK_THROWS_AS(process(source, out, 0), std::runtime_error);
     CHECK(source.reads == 1);
+}
+
+TEST_CASE("process shows Ethernet addresses only when asked", "[process]") {
+    FakeSource with_option({ethernet(20)});
+    std::ostringstream with_out;
+    CHECK(process(with_option, with_out, 0, FormatOptions{true}) == 1);
+    CHECK(with_out.str() ==
+          "00:00:00.000000 00:00:00:00:00:00 > 00:00:00:00:00:00 "
+          "Ethernet, ethertype 0x88b5, captured 20 bytes\n");
+
+    FakeSource plain({ethernet(20)});
+    std::ostringstream plain_out;
+    CHECK(process(plain, plain_out, 0) == 1);
+    CHECK(plain_out.str() ==
+          "00:00:00.000000 Ethernet, ethertype 0x88b5, captured 20 bytes\n");
 }
 
 TEST_CASE("process reports output that cannot be flushed", "[process]") {

@@ -13,7 +13,8 @@ namespace {
     }
 }
 
-std::size_t packetlens::process(PacketSource& source, std::ostream& out, std::size_t limit) {
+std::size_t packetlens::process(PacketSource& source, std::ostream& out, std::size_t limit,
+                                const FormatOptions& options) {
     const Decoder decoder;
     RawFrame frame;
     std::size_t count = 0;
@@ -21,7 +22,7 @@ std::size_t packetlens::process(PacketSource& source, std::ostream& out, std::si
     // Check the limit first: another read could block on a live source.
     while ((limit == 0 || count < limit) && source.receive(frame)) {
         ++count;
-        out << TextFormatter::format(frame, decoder.decode(frame)) << "\n";
+        out << TextFormatter::format(frame, decoder.decode(frame), options) << "\n";
         check_output(out);
     }
 

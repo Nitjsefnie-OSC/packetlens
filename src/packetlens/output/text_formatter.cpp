@@ -12,6 +12,7 @@
 
 using packetlens::DecodedPacket;
 using packetlens::DecodeStatus;
+using packetlens::FormatOptions;
 using packetlens::IcmpInfo;
 using packetlens::NetworkProtocol;
 using packetlens::RawFrame;
@@ -24,6 +25,11 @@ namespace {
     std::string format_ipv4(const std::array<std::uint8_t, 4>& address) {
         return fmt::format("{}.{}.{}.{}",
             address[0], address[1], address[2], address[3]);
+    }
+
+    std::string format_mac(const std::array<std::uint8_t, 6>& address) {
+        return fmt::format("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+            address[0], address[1], address[2], address[3], address[4], address[5]);
     }
 
     std::string format_timestamp(
@@ -54,14 +60,21 @@ namespace {
         return "";
     }
 
-    std::string format_headers(const RawFrame& frame, const DecodedPacket& packet) {
-        const auto time = format_timestamp(frame.timestamp);
+    std::string format_headers(const RawFrame& frame, const DecodedPacket& packet,
+                               const FormatOptions& options) {
+        auto prefix = format_timestamp(frame.timestamp);
 
         if (!packet.ethernet) {
             return fmt::format(
                 "{} [incomplete Ethernet header], captured {} bytes",
-                time, frame.data.size()
+                prefix, frame.data.size()
             );
+        }
+
+        if (options.showEthernet) {
+            prefix += fmt::format(" {} > {}",
+                                  format_mac(packet.ethernet->source),
+                                  format_mac(packet.ethernet->destination));
         }
 
         if (packet.ipv4) {
@@ -72,7 +85,7 @@ namespace {
             if (const auto* tcp = std::get_if<TcpInfo>(&packet.transport)) {
                 return fmt::format(
                     "{} IP {}.{} > {}.{}: TCP, seq {}, ack {}",
-                    time,
+                    prefix,
                     source, tcp->source_port,
                     destination, tcp->destination_port,
                     tcp->sequence_number,
@@ -83,7 +96,7 @@ namespace {
             if (const auto* udp = std::get_if<UdpInfo>(&packet.transport)) {
                 return fmt::format(
                     "{} IP {}.{} > {}.{}: UDP, length {}",
-                    time,
+                    prefix,
                     source, udp->source_port,
                     destination, udp->destination_port,
                     udp->length - 8
@@ -117,7 +130,7 @@ namespace {
                 }
                 return fmt::format(
                     "{} IP {} > {}: ICMP {}{}, length {}",
-                    time, source, destination,
+                    prefix, source, destination,
                     kind, detail, ip.total_length
                 );
             }
@@ -128,28 +141,29 @@ namespace {
 
             return fmt::format(
                 "{} IP {} > {}: {}, length {}",
-                time, source, destination,
+                prefix, source, destination,
                 protocol, ip.total_length
             );
         }
 
         if (packet.network_protocol == NetworkProtocol::ARP) {
-            return fmt::format("{} ARP, captured {} bytes", time, frame.data.size());
+            return fmt::format("{} ARP, captured {} bytes", prefix, frame.data.size());
         }
 
         if (packet.network_protocol == NetworkProtocol::IPv6) {
-            return fmt::format("{} IPv6, captured {} bytes", time, frame.data.size());
+            return fmt::format("{} IPv6, captured {} bytes", prefix, frame.data.size());
         }
 
         return fmt::format(
             "{} Ethernet, ethertype 0x{:04x}, captured {} bytes",
-            time,
+            prefix,
             packet.ethernet->ether_type,
             frame.data.size()
         );
     }
 }
 
-std::string TextFormatter::format(const RawFrame& frame, const DecodedPacket& packet) {
-    return format_headers(frame, packet).append(status_mark(packet.status));
+std::string TextFormatter::format(const RawFrame& frame, const DecodedPacket& packet,
+                                  const FormatOptions& options) {
+    return format_headers(frame, packet, options).append(status_mark(packet.status));
 }
