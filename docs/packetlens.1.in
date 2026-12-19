@@ -1,5 +1,4 @@
-
-.TH PACKETLENS 1 "December 2026" "PacketLens 0.2.0" "User Commands"
+.TH PACKETLENS 1 "December 2026" "PacketLens @PROJECT_VERSION@" "User Commands"
 .SH NAME
 packetlens \- command-line network packet analyzer
 .SH SYNOPSIS
@@ -28,23 +27,59 @@ Display the help message and exit.
 .BR \-V ", " \-\-version
 Display version information and exit.
 .SH OUTPUT
-PacketLens displays decoded packet information, including timestamps,
-network addresses, transport protocols, and relevant header fields.
-Timestamps are displayed in UTC.
-Packets with incomplete or problematic headers may include status
-markers such as:
+Each output line contains a UTC timestamp with microsecond precision,
+the source and destination IPv4 addresses and ports, the protocol,
+and relevant packet information.
+.PP
+For example:
+.PP
+.nf
+22:13:20.000000 IP 192.0.2.1.40000 > 198.51.100.2.9000: UDP, length 17
+.fi
+.PP
+The parts of this line are:
+.TP
+.B 22:13:20.000000
+UTC timestamp with microsecond precision.
+.TP
+.B IP
+Indicates an IPv4 packet.
+.TP
+.B 192.0.2.1.40000
+Source IPv4 address and port.
+.TP
+.B >
+Separates the source and destination.
+.TP
+.B 198.51.100.2.9000
+Destination IPv4 address and port.
+.TP
+.B UDP
+Transport protocol.
+.TP
+.B length 17
+UDP payload length in bytes.
+.PP
+A mark at the end of a line means that the packet was not fully decoded:
 .TP
 .B [truncated]
-The captured packet does not contain all required data.
+The capture stored only the first part of the packet.
 .TP
 .B [malformed]
-The packet contains malformed data.
+The packet has an impossible header field or length.
 .TP
 .B [later fragment]
-The packet is a later fragment of a fragmented packet.
+An IP fragment without the TCP or UDP header.
 .SH REQUIREMENTS
 Live packet capture uses Linux raw packet sockets and requires
-appropriate privileges, such as root access or the CAP_NET_RAW capability.
+the CAP_NET_RAW capability.
+Root privileges can be used, or the capability can be granted
+to the installed executable with:
+.PP
+.nf
+sudo setcap cap_net_raw+ep /path/to/packetlens
+.fi
+.PP
 The specified network interface must exist.
 .SH EXIT STATUS
 .TP

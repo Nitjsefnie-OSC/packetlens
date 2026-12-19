@@ -44,8 +44,15 @@ if(BUILD_TESTING)
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
     add_subdirectory(tests)
 endif()
+
 # Installation rules
 include(GNUInstallDirs)
+
+configure_file(
+    ${PROJECT_SOURCE_DIR}/docs/packetlens.1.in
+    ${PROJECT_BINARY_DIR}/packetlens.1
+    @ONLY
+)
 
 install(
     TARGETS packetlens
@@ -53,6 +60,6 @@ install(
 )
 
 install(
-    FILES docs/packetlens.1
+    FILES ${PROJECT_BINARY_DIR}/packetlens.1
     DESTINATION ${CMAKE_INSTALL_MANDIR}/man1
 )
