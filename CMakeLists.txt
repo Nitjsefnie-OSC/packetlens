@@ -21,6 +21,7 @@ add_library(packetlens_core STATIC
     src/packetlens/decode/decoder.cpp
     src/packetlens/output/text_formatter.cpp
     src/packetlens/process.cpp
+    src/packetlens/statistics.cpp
 )
 target_include_directories(packetlens_core PUBLIC ${PROJECT_SOURCE_DIR}/include)
 # PRIVATE: no public header includes fmt.
@@ -44,22 +45,3 @@ if(BUILD_TESTING)
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
     add_subdirectory(tests)
 endif()
-
-# Installation rules
-include(GNUInstallDirs)
-
-configure_file(
-    ${PROJECT_SOURCE_DIR}/docs/packetlens.1.in
-    ${PROJECT_BINARY_DIR}/packetlens.1
-    @ONLY
-)
-
-install(
-    TARGETS packetlens
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
-
-install(
-    FILES ${PROJECT_BINARY_DIR}/packetlens.1
-    DESTINATION ${CMAKE_INSTALL_MANDIR}/man1
-)
