@@ -48,7 +48,8 @@ namespace packetlens {
          * @brief Receive a single packet from the network interface
          *
          * The timestamp is the arrival time recorded by the kernel, or the current time
-         * if the kernel did not provide one.
+         * if the kernel did not provide one. The kernel starts to record times a moment after
+         * open(), so a packet that arrives before that gets the time when it was read.
          * @return true for a received frame; live packet sockets do not signal EOF
          * @throws std::logic_error if not open (including after being moved from)
          * @throws std::system_error if receive operation fails
