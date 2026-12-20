@@ -24,7 +24,7 @@ A value of 0 means unlimited packets.
 .BR \-s ", " \-\-summary
 Show totals and the 10 largest TCP and UDP flows instead of packets.
 A flow is one direction of a connection.
-With \-\-interface, \-\-count is required.
+A live capture shows them when it ends, for example after Ctrl+C.
 This option cannot be used together with \-\-ethernet.
 .TP
 .BR \-h ", " \-\-help
@@ -93,6 +93,10 @@ sudo setcap cap_net_raw+ep /path/to/packetlens
 .fi
 .PP
 The specified network interface must exist.
+.SH SIGNALS
+The first SIGINT (Ctrl+C) or SIGTERM stops a live capture cleanly:
+the remaining output is written and the exit status is 0.
+A second signal of the same kind ends the program at once.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -113,6 +117,10 @@ Read packets from a PCAP file:
 Capture 100 packets from interface eth0:
 .PP
 .B packetlens --interface eth0 --count 100
+.PP
+Capture from interface eth0 until Ctrl+C, then show a summary:
+.PP
+.B packetlens --interface eth0 --summary
 .PP
 Display help:
 .PP

@@ -159,13 +159,6 @@ void CliParser::validate_(const CliOptions& options) {
             "--summary and --ethernet cannot be used together"
         );
     }
-
-    // Ctrl+C ends the program at once, so an unlimited live capture would never print its summary.
-    if (options.showSummary && hasInterface && options.packet_count == 0) {
-        throw std::invalid_argument(
-            "--summary with --interface needs --count above 0"
-        );
-    }
 }
 
 void CliParser::printHelp(std::string_view programName)

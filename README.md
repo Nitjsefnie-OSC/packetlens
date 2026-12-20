@@ -46,7 +46,8 @@ sudo ./build/packetlens --interface eth0 --count 10
 ```
 
 Replace `eth0` with your interface name. Omit `--count` to capture until interrupted
-with Ctrl+C.
+with Ctrl+C. The first Ctrl+C stops the capture cleanly, and a second one ends the program
+at once.
 
 Read a capture file (no root privileges required):
 
@@ -105,8 +106,8 @@ Top flows by original bytes (3 of 3)
 ```
 
 A flow is one direction of a TCP or UDP connection, so a connection with replies has two.
-Original bytes include those that a shortened capture did not store. A live capture needs
-`--count`, because Ctrl+C ends the program before it can print the summary.
+Original bytes include those that a shortened capture did not store. A live capture prints
+its summary after `--count` packets or when you press Ctrl+C.
 
 | Option | Description |
 | --- | --- |

@@ -134,10 +134,12 @@ TEST_CASE("CLI rejects invalid option combinations", "[cli]") {
 TEST_CASE("CLI rejects a summary that could not be shown as asked", "[cli]") {
     check_invalid_argument({"-r", "capture.pcap", "--summary", "--ethernet"},
                            "--summary and --ethernet cannot be used together");
-    check_invalid_argument({"-i", "lo", "--summary"},
-                           "--summary with --interface needs --count above 0");
-    check_invalid_argument({"-i", "lo", "--summary", "-c", "0"},
-                           "--summary with --interface needs --count above 0");
+}
+
+TEST_CASE("CLI accepts a live summary without a packet limit", "[cli]") {
+    const auto options = parse({"-i", "lo", "--summary"});
+    CHECK(options.showSummary);
+    CHECK(options.packet_count == 0);
 }
 
 TEST_CASE("CLI rejects unknown options and missing option values", "[cli]") {
