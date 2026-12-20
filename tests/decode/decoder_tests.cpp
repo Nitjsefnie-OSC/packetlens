@@ -531,12 +531,21 @@ TEST_CASE("Decoder reports other reasons before a shortened payload", "[decoder]
 }
 
 namespace {
-// A TCP packet with these option bytes, padded with zeros (end of list) to a multiple of four.
-RawFrame tcp_with_options(const std::vector<std::uint8_t>& options) {
-    auto frame = tcp(20, 20 + (options.size() + 3) / 4 * 4);
+// A TCP packet with these option bytes, padded with zeros (end of list) to a multiple of four,
+// followed by the payload.
+RawFrame tcp_with_options(const std::vector<std::uint8_t>& options,
+                          const std::vector<std::uint8_t>& payload = {}) {
+    const auto header_size = 20 + (options.size() + 3) / 4 * 4;
+    auto frame = tcp(20, header_size);
     std::copy(options.begin(), options.end(), frame.data.begin() + 54);
+    frame.data.insert(frame.data.end(), payload.begin(), payload.end());
+    write16(frame, 16, static_cast<std::uint16_t>(20 + header_size + payload.size()));
     return frame;
 }
+
+// Payloads that would read as options, valid or broken, if the walk passed the end of the header.
+const std::vector<std::vector<std::uint8_t>> kPayloads = {
+    {}, {2, 4, 0x05, 0xb4}, {0xfe, 0}, {0xfe, 0xff, 1, 1}, {1, 3, 3, 7}};
 
 const TcpInfo& tcp_info(const DecodedPacket& packet) { return std::get<TcpInfo>(packet.transport); }
 
@@ -565,11 +574,14 @@ TEST_CASE("Decoder reads the TCP options of a connection start", "[decoder][tcp]
           "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 1, ack 0, "
           "options [mss 1460, sackOK, wscale 7]");
 
-    const auto linux_syn = decode(tcp_with_options(kSynOptions));
-    CHECK(linux_syn.status == DecodeStatus::Complete);
-    REQUIRE(has_tcp(linux_syn));
-    CHECK(tcp_info(linux_syn).header_length == 40);
-    CHECK(tcp_info(linux_syn).options == kSynDecoded);
+    for (const auto& payload : kPayloads) {
+        CAPTURE(payload);
+        const auto linux_syn = decode(tcp_with_options(kSynOptions, payload));
+        CHECK(linux_syn.status == DecodeStatus::Complete);
+        REQUIRE(has_tcp(linux_syn));
+        CHECK(tcp_info(linux_syn).header_length == 40);
+        CHECK(tcp_info(linux_syn).options == kSynDecoded);
+    }
 }
 
 TEST_CASE("Decoder reads each known TCP option", "[decoder][tcp][options]") {
@@ -584,13 +596,15 @@ TEST_CASE("Decoder reads each known TCP option", "[decoder][tcp][options]") {
              Case{{8, 10, 0, 0, 0, 100, 0, 0, 0, 200}, TcpTimestamps{100, 200}},
              Case{{8, 10, 0x81, 0x02, 0x03, 0x04, 0xf5, 0x06, 0x07, 0x08},
                   TcpTimestamps{0x81020304u, 0xf5060708u}}}) {
-        CAPTURE(bytes);
-        const auto packet = decode(tcp_with_options(bytes));
-        CHECK(packet.status == DecodeStatus::Complete);
-        REQUIRE(has_tcp(packet));
-        CHECK(tcp_info(packet).options == std::vector<TcpOption>{option});
-        CHECK(tcp_info(packet).source_port == 49153);
-        CHECK(tcp_info(packet).sequence_number == 0x89abcdefu);
+        for (const auto& payload : kPayloads) {
+            CAPTURE(bytes, payload);
+            const auto packet = decode(tcp_with_options(bytes, payload));
+            CHECK(packet.status == DecodeStatus::Complete);
+            REQUIRE(has_tcp(packet));
+            CHECK(tcp_info(packet).options == std::vector<TcpOption>{option});
+            CHECK(tcp_info(packet).source_port == 49153);
+            CHECK(tcp_info(packet).sequence_number == 0x89abcdefu);
+        }
     }
 }
 
@@ -612,17 +626,19 @@ TEST_CASE("Decoder skips padding, the end of the list and unknown TCP options", 
              Case{{0xfe, 40, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
                    0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
                    0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa}, {}}}) {
-        CAPTURE(bytes);
-        const auto frame = tcp_with_options(bytes);
-        const auto packet = decode(frame);
-        CHECK(packet.status == DecodeStatus::Complete);
-        REQUIRE(has_tcp(packet));
-        CHECK(tcp_info(packet).options == options);
-        if (options.empty()) {
-            // Without known options the line is the same as without any options.
-            CHECK(TextFormatter::format(frame, packet) ==
-                  "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: "
-                  "TCP, seq 2309737967, ack 4275878552");
+        for (const auto& payload : kPayloads) {
+            CAPTURE(bytes, payload);
+            const auto frame = tcp_with_options(bytes, payload);
+            const auto packet = decode(frame);
+            CHECK(packet.status == DecodeStatus::Complete);
+            REQUIRE(has_tcp(packet));
+            CHECK(tcp_info(packet).options == options);
+            if (options.empty()) {
+                // Without known options the line is the same as without any options.
+                CHECK(TextFormatter::format(frame, packet) ==
+                      "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: "
+                      "TCP, seq 2309737967, ack 4275878552");
+            }
         }
     }
 }

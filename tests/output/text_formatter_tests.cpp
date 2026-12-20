@@ -229,6 +229,8 @@ TEST_CASE("Formatter prints known TCP options in header order", "[formatter]") {
     packet.transport = tcp;
     packet.status = DecodeStatus::Malformed;
     CHECK(TextFormatter::format(frame, packet) == line + ", options [mss 1460] [malformed]");
+    packet.status = DecodeStatus::Truncated;
+    CHECK(TextFormatter::format(frame, packet) == line + ", options [mss 1460] [truncated]");
 
     tcp.options.clear();
     packet.transport = tcp;
