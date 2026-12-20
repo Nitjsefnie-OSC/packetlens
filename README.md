@@ -14,7 +14,7 @@ header information.
 - Summary of a capture with the largest flows.
 - Optional packet count limit.
 
-The current version is `0.2.0`.
+The current version is `0.3.0`.
 
 ## Requirements
 
