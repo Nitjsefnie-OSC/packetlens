@@ -5,6 +5,22 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(PACKETLENS_FUZZ "Build the fuzz targets (needs Clang)" OFF)
+if(PACKETLENS_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        message(FATAL_ERROR
+            "PACKETLENS_FUZZ needs Clang. "
+            "Configure a new build directory with -DCMAKE_CXX_COMPILER=clang++.")
+    endif()
+    # For every target, because all of them link to the instrumented library.
+    # UBSan only prints an error and continues without -fno-sanitize-recover.
+    # Non-PIE avoids random ASan startup failures, as in the CI test builds.
+    add_compile_options(
+        -fsanitize=fuzzer-no-link,address,undefined
+        -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie)
+    add_link_options(-fsanitize=fuzzer-no-link,address,undefined -no-pie)
+endif()
+
 if(NOT EXISTS "${PROJECT_SOURCE_DIR}/external/fmt/CMakeLists.txt")
     message(FATAL_ERROR "fmt is missing. Run: git submodule update --init --recursive")
 endif()
@@ -47,6 +63,10 @@ if(BUILD_TESTING)
     endif()
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
     add_subdirectory(tests)
+endif()
+
+if(PACKETLENS_FUZZ)
+    add_subdirectory(fuzz)
 endif()
 
 # Installation rules

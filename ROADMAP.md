@@ -76,7 +76,7 @@ Steps 1–7 lead to 1.0 and should be done in order. Steps 8–10 can be done in
 - [ ] Skip extension headers safely.
 - [ ] Decode the inner IP packet with the same code as the outer one. Limit the depth.
 - [ ] Add packets and bytes per TEID to the report.
-- [ ] Fuzz the decoder and the PCAP reader with libFuzzer.
+- [x] Fuzz the decoder and the PCAP reader with libFuzzer (#45).
 
 **Done when** one line shows the outer addresses, the TEID and the inner addresses, and
 ten minutes of fuzzing finds no crash.
