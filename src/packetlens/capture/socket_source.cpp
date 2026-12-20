@@ -1,12 +1,44 @@
 #include <packetlens/capture/socket_source.hpp>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <system_error>
 #include <cerrno>
+#include <cstddef>
+#include <cstring>
+#include <ctime>
 #include <stdexcept>
 #include <utility>
+#include <sys/uio.h>
 
 using packetlens::SocketSource;
+
+namespace {
+    // Larger than one timestamp, so that a message in front of it does not push it out.
+    constexpr std::size_t CONTROL_BUFFER_SIZE = 128;
+    static_assert(CONTROL_BUFFER_SIZE >= CMSG_SPACE(sizeof(timespec)));
+
+    /// Returns the arrival time stored by the kernel, or the current time if there is none.
+    std::chrono::system_clock::time_point arrival_time(msghdr& message) {
+        for (cmsghdr* control = CMSG_FIRSTHDR(&message);
+             control != nullptr;
+             control = CMSG_NXTHDR(&message, control)) {
+            timespec time{};
+            // The kernel shortens cmsg_len if the message did not fit.
+            if (control->cmsg_level == SOL_SOCKET
+                && control->cmsg_type == SCM_TIMESTAMPNS
+                && control->cmsg_len >= CMSG_LEN(sizeof(time))) {
+                std::memcpy(&time, CMSG_DATA(control), sizeof(time));
+                const auto elapsed = std::chrono::seconds{time.tv_sec}
+                    + std::chrono::nanoseconds{time.tv_nsec};
+                return std::chrono::system_clock::time_point{
+                    std::chrono::duration_cast<std::chrono::system_clock::duration>(elapsed)};
+            }
+        }
+        return std::chrono::system_clock::now();
+    }
+}
 
 SocketSource::SocketSource(std::string_view interface)
     :interface_(interface), fd_(-1), buffer_(BUFFER_SIZE) {
@@ -59,6 +91,18 @@ void SocketSource::open() {
         );
     }
 
+    // The kernel starts to record arrival times a moment after this, so ask before bind().
+    const int enabled = 1;
+    if (setsockopt(fd_, SOL_SOCKET, SO_TIMESTAMPNS, &enabled, sizeof(enabled)) < 0) {
+        const int error = errno;
+        close();
+        throw std::system_error(
+            error,
+            std::system_category(),
+            "setsockopt TIMESTAMPNS"
+        );
+    }
+
     sockaddr_ll address{};
     address.sll_family = AF_PACKET;
     address.sll_protocol = htons(ETH_P_ALL);
@@ -99,10 +143,19 @@ bool SocketSource::receive(RawFrame& frame) {
         throw std::logic_error("socket source is not open");
     }
 
+    iovec data{buffer_.data(), buffer_.size()};
+    alignas(cmsghdr) std::array<std::uint8_t, CONTROL_BUFFER_SIZE> control{};
+    msghdr message{};
     ssize_t n;
     do {
-        // With MSG_TRUNC, recv returns the full packet length even if the buffer is smaller.
-        n = ::recv(fd_, buffer_.data(), buffer_.size(), MSG_TRUNC);
+        // recvmsg can change the lengths in the header, so each call gets a new one.
+        message = msghdr{};
+        message.msg_iov = &data;
+        message.msg_iovlen = 1;
+        message.msg_control = control.data();
+        message.msg_controllen = control.size();
+        // With MSG_TRUNC, recvmsg returns the full packet length even if the buffer is smaller.
+        n = ::recvmsg(fd_, &message, MSG_TRUNC);
     } while (n < 0 && errno == EINTR);
 
     if (n < 0) {
@@ -117,7 +170,7 @@ bool SocketSource::receive(RawFrame& frame) {
     const auto captured_length = std::min(original_length, buffer_.size());
     frame.data.assign(buffer_.data(), buffer_.data() + captured_length);
     frame.original_length = original_length;
-    frame.timestamp = std::chrono::system_clock::now();
+    frame.timestamp = arrival_time(message);
     return true;
 }
 

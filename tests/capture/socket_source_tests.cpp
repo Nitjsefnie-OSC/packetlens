@@ -3,11 +3,19 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <ctime>
+#include <limits>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 #include <type_traits>
 #include <utility>
+#include <vector>
+#include <sys/uio.h>
 
 using packetlens::RawFrame;
 using packetlens::SocketSource;
@@ -18,19 +26,30 @@ static_assert(std::is_nothrow_move_constructible_v<SocketSource>);
 static_assert(std::is_nothrow_move_assignable_v<SocketSource>);
 
 namespace {
-enum class Failure { none, socket, interface, bind, membership, receive };
+enum class Failure { none, socket, interface, timestamps, bind, membership, receive };
+struct ControlMessage {
+    int level;
+    int type;
+    std::vector<std::uint8_t> data;
+};
 struct FakeSocket {
     Failure failure = Failure::none;
     int next_fd = 10000;
     int socket_calls = 0;
     int receive_calls = 0;
     int socket_protocol = -1;
+    bool timestamps_enabled = false;
+    bool timestamps_enabled_at_bind = false;
     sockaddr_ll bound_address{};
     int received_fd = -1;
     std::size_t receive_capacity = 0;
+    int receive_flags = 0;
     bool interrupt_once = false;
     std::vector<int> closed;
     std::vector<std::uint8_t> payload{0x01, 0x80, 0xff};
+    std::vector<ControlMessage> control;
+    /// Cuts the control messages as if the buffer of the caller ended here.
+    std::size_t control_limit = std::numeric_limits<std::size_t>::max();
     std::string interface;
 } fake;
 
@@ -39,12 +58,56 @@ struct SocketFixture {
 };
 
 int fail() { errno = EACCES; return -1; }
+
+// Far from the current time, with seconds that 32 bits and nanoseconds that microseconds
+// cannot hold.
+constexpr timespec kKernelTime{5000000000, 123456789};
+constexpr auto kKernelTimeSinceEpoch =
+    std::chrono::seconds{5000000000} + std::chrono::nanoseconds{123456789};
+
+ControlMessage time_message(int level = SOL_SOCKET, int type = SCM_TIMESTAMPNS) {
+    ControlMessage message{level, type, std::vector<std::uint8_t>(sizeof(kKernelTime))};
+    std::memcpy(message.data.data(), &kKernelTime, sizeof(kKernelTime));
+    return message;
+}
+
+// Like the kernel, cut a message that does not fit and store the shorter length in its header.
+void store_control_messages(msghdr& message) {
+    const auto capacity = std::min<std::size_t>(message.msg_controllen, fake.control_limit);
+    auto* buffer = static_cast<std::uint8_t*>(message.msg_control);
+    std::size_t used = 0;
+    message.msg_flags = 0;
+    for (const auto& control : fake.control) {
+        const auto available = capacity - used;
+        const auto length = std::min<std::size_t>(CMSG_LEN(control.data.size()), available);
+        if (length < CMSG_LEN(control.data.size())) { message.msg_flags |= MSG_CTRUNC; }
+        if (length < sizeof(cmsghdr)) { break; }
+        auto* header = reinterpret_cast<cmsghdr*>(buffer + used);
+        header->cmsg_len = length;
+        header->cmsg_level = control.level;
+        header->cmsg_type = control.type;
+        std::copy_n(control.data.begin(), length - CMSG_LEN(0), CMSG_DATA(header));
+        used += std::min<std::size_t>(CMSG_SPACE(control.data.size()), available);
+    }
+    message.msg_controllen = used;
+}
+
+void check_current_time_is_used(SocketSource& source) {
+    RawFrame frame;
+    const auto before = std::chrono::system_clock::now();
+    REQUIRE(source.receive(frame));
+    const auto after = std::chrono::system_clock::now();
+    CHECK(frame.timestamp >= before);
+    CHECK(frame.timestamp <= after);
+    CHECK(frame.data == fake.payload);
+}
 }
 
 // GNU linker wrappers exercise the production class with deterministic syscall results.
 extern "C" int __wrap_socket(int, int, int protocol) {
     ++fake.socket_calls;
     fake.socket_protocol = protocol;
+    fake.timestamps_enabled = false;
     return fake.failure == Failure::socket ? fail() : fake.next_fd++;
 }
 extern "C" unsigned int __wrap_if_nametoindex(const char* name) {
@@ -53,21 +116,38 @@ extern "C" unsigned int __wrap_if_nametoindex(const char* name) {
     return 1;
 }
 extern "C" int __wrap_bind(int, const sockaddr* address, socklen_t size) {
+    fake.timestamps_enabled_at_bind = fake.timestamps_enabled;
     std::memcpy(&fake.bound_address, address,
                 std::min<std::size_t>(size, sizeof(fake.bound_address)));
     return fake.failure == Failure::bind ? fail() : 0;
 }
-extern "C" int __wrap_setsockopt(int, int, int, const void*, socklen_t) {
+extern "C" int __wrap_setsockopt(int, int level, int name, const void* value, socklen_t size) {
+    if (level == SOL_SOCKET && name == SO_TIMESTAMPNS) {
+        if (fake.failure == Failure::timestamps) { return fail(); }
+        int enabled = 0;
+        if (size == sizeof(enabled)) { std::memcpy(&enabled, value, sizeof(enabled)); }
+        fake.timestamps_enabled = enabled != 0;
+        return 0;
+    }
     return fake.failure == Failure::membership ? fail() : 0;
 }
-extern "C" ssize_t __wrap_recv(int fd, void* buffer, std::size_t size, int flags) {
+extern "C" ssize_t __wrap_recvmsg(int fd, msghdr* message, int flags) {
     ++fake.receive_calls;
     fake.received_fd = fd;
+    const auto size = message->msg_iovlen == 1 ? message->msg_iov->iov_len : 0;
     fake.receive_capacity = size;
-    if (std::exchange(fake.interrupt_once, false)) { errno = EINTR; return -1; }
+    fake.receive_flags = flags;
+    if (std::exchange(fake.interrupt_once, false)) {
+        // A retry must not depend on the lengths that an earlier call left behind.
+        message->msg_iovlen = 0;
+        message->msg_controllen = 0;
+        errno = EINTR;
+        return -1;
+    }
     if (fake.failure == Failure::receive) { errno = EIO; return -1; }
     const auto count = std::min(size, fake.payload.size());
-    if (count != 0) { std::memcpy(buffer, fake.payload.data(), count); }
+    if (count != 0) { std::memcpy(message->msg_iov->iov_base, fake.payload.data(), count); }
+    store_control_messages(*message);
     // Like the kernel, return the full length only when asked to.
     return static_cast<ssize_t>((flags & MSG_TRUNC) != 0 ? fake.payload.size() : count);
 }
@@ -101,6 +181,12 @@ TEST_CASE_METHOD(SocketFixture, "SocketSource starts capturing only at bind", "[
     CHECK(fake.bound_address.sll_family == AF_PACKET);
     CHECK(fake.bound_address.sll_protocol == htons(ETH_P_ALL));
     CHECK(fake.bound_address.sll_ifindex == 1);
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource enables kernel timestamps before bind", "[socket]") {
+    SocketSource source("eth0");
+    source.open();
+    CHECK(fake.timestamps_enabled_at_bind);
 }
 
 TEST_CASE_METHOD(SocketFixture, "SocketSource rejects double open without losing its socket", "[socket]") {
@@ -181,7 +267,8 @@ TEST_CASE_METHOD(SocketFixture, "Closed and moved-from SocketSources can be assi
 }
 
 TEST_CASE_METHOD(SocketFixture, "SocketSource setup errors release resources and preserve errno", "[socket]") {
-    for (const auto failure : {Failure::socket, Failure::interface, Failure::bind, Failure::membership}) {
+    for (const auto failure : {Failure::socket, Failure::interface, Failure::timestamps,
+                               Failure::bind, Failure::membership}) {
         fake = FakeSocket{};
         fake.failure = failure;
         SocketSource source("eth0");
@@ -215,8 +302,63 @@ TEST_CASE_METHOD(SocketFixture, "SocketSource receive retries EINTR and replaces
     frame.data.assign(20, 0);
     REQUIRE(source.receive(frame));
     CHECK(fake.receive_calls == 2);
+    // Another flag could return without a packet or leave the packet in the queue.
+    CHECK(fake.receive_flags == static_cast<int>(MSG_TRUNC));
     CHECK(frame.data == fake.payload);
     CHECK(frame.timestamp != std::chrono::system_clock::time_point{});
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource uses the arrival time from the kernel", "[socket]") {
+    SocketSource source("eth0");
+    source.open();
+    SECTION("only message") {
+        fake.control = {time_message()};
+    }
+    SECTION("after another message") {
+        fake.control = {{SOL_PACKET, PACKET_AUXDATA, std::vector<std::uint8_t>(20, 0xa5)},
+                        time_message()};
+    }
+    SECTION("before another message") {
+        fake.control = {time_message(),
+                        {SOL_PACKET, PACKET_AUXDATA, std::vector<std::uint8_t>(20, 0xa5)}};
+    }
+    SECTION("before a message that was cut") {
+        fake.control = {time_message(),
+                        {SOL_PACKET, PACKET_AUXDATA, std::vector<std::uint8_t>(20, 0xa5)}};
+        fake.control_limit = CMSG_SPACE(sizeof(kKernelTime)) + CMSG_LEN(0);
+    }
+    SECTION("after an interrupted call") {
+        fake.control = {time_message()};
+        fake.interrupt_once = true;
+    }
+    RawFrame frame;
+    REQUIRE(source.receive(frame));
+    CHECK(frame.timestamp.time_since_epoch() == kKernelTimeSinceEpoch);
+    CHECK(frame.data == fake.payload);
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource uses the current time without a kernel time", "[socket]") {
+    SocketSource source("eth0");
+    source.open();
+    SECTION("no control message") {
+        check_current_time_is_used(source);
+    }
+    SECTION("same type at another level") {
+        fake.control = {time_message(SOL_PACKET, SCM_TIMESTAMPNS)};
+        check_current_time_is_used(source);
+    }
+    SECTION("another type at the same level") {
+        fake.control = {time_message(SOL_SOCKET, SCM_TIMESTAMP)};
+        check_current_time_is_used(source);
+    }
+    SECTION("time cut at every length") {
+        fake.control = {time_message()};
+        for (std::size_t limit = 0; limit < CMSG_LEN(sizeof(kKernelTime)); ++limit) {
+            CAPTURE(limit);
+            fake.control_limit = limit;
+            check_current_time_is_used(source);
+        }
+    }
 }
 
 TEST_CASE_METHOD(SocketFixture, "SocketSource reports the original packet length", "[socket]") {
