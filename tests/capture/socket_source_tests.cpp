@@ -43,6 +43,7 @@ struct FakeSocket {
     sockaddr_ll bound_address{};
     int received_fd = -1;
     std::size_t receive_capacity = 0;
+    int receive_flags = 0;
     bool interrupt_once = false;
     std::vector<int> closed;
     std::vector<std::uint8_t> payload{0x01, 0x80, 0xff};
@@ -58,10 +59,11 @@ struct SocketFixture {
 
 int fail() { errno = EACCES; return -1; }
 
-// Far from the current time, with nanoseconds that microseconds cannot hold.
-constexpr timespec kKernelTime{1000000000, 123456789};
+// Far from the current time, with seconds that 32 bits and nanoseconds that microseconds
+// cannot hold.
+constexpr timespec kKernelTime{5000000000, 123456789};
 constexpr auto kKernelTimeSinceEpoch =
-    std::chrono::seconds{1000000000} + std::chrono::nanoseconds{123456789};
+    std::chrono::seconds{5000000000} + std::chrono::nanoseconds{123456789};
 
 ControlMessage time_message(int level = SOL_SOCKET, int type = SCM_TIMESTAMPNS) {
     ControlMessage message{level, type, std::vector<std::uint8_t>(sizeof(kKernelTime))};
@@ -134,6 +136,7 @@ extern "C" ssize_t __wrap_recvmsg(int fd, msghdr* message, int flags) {
     fake.received_fd = fd;
     const auto size = message->msg_iovlen == 1 ? message->msg_iov->iov_len : 0;
     fake.receive_capacity = size;
+    fake.receive_flags = flags;
     if (std::exchange(fake.interrupt_once, false)) {
         // A retry must not depend on the lengths that an earlier call left behind.
         message->msg_iovlen = 0;
@@ -299,6 +302,8 @@ TEST_CASE_METHOD(SocketFixture, "SocketSource receive retries EINTR and replaces
     frame.data.assign(20, 0);
     REQUIRE(source.receive(frame));
     CHECK(fake.receive_calls == 2);
+    // Another flag could return without a packet or leave the packet in the queue.
+    CHECK(fake.receive_flags == static_cast<int>(MSG_TRUNC));
     CHECK(frame.data == fake.payload);
     CHECK(frame.timestamp != std::chrono::system_clock::time_point{});
 }
@@ -316,6 +321,11 @@ TEST_CASE_METHOD(SocketFixture, "SocketSource uses the arrival time from the ker
     SECTION("before another message") {
         fake.control = {time_message(),
                         {SOL_PACKET, PACKET_AUXDATA, std::vector<std::uint8_t>(20, 0xa5)}};
+    }
+    SECTION("before a message that was cut") {
+        fake.control = {time_message(),
+                        {SOL_PACKET, PACKET_AUXDATA, std::vector<std::uint8_t>(20, 0xa5)}};
+        fake.control_limit = CMSG_SPACE(sizeof(kKernelTime)) + CMSG_LEN(0);
     }
     SECTION("after an interrupted call") {
         fake.control = {time_message()};
