@@ -4,7 +4,7 @@
 # checkout pinned to ${{ inputs.target_ref }}, and the inserted
 # Provenance step):
 #   - build-and-test [test-run steps: Test / ctest --test-dir build-ci --output-on-failure --no-tests=error --timeout 30]
-# SOURCE NARROWED (loud): upstream ci.yml at d61e6e7f with the matrix cut to the
+# SOURCE NARROWED (loud): upstream ci.yml at e9a56c6c with the matrix cut to the
 # GCC leg; make_wrapper --batch needs a single-leg verdict job. osc-manual.yml
 # keeps both compilers.
 # DELIBERATELY EXCLUDED (loud):
@@ -20,7 +20,7 @@ on:
         required: true
         type: string
       mutants:
-        description: 'JSON array of mutant refs (branches or SHAs) to probe'
+        description: 'JSON array of mutant commit SHAs (pushed under refs/osc-mutants/) to probe'
         required: true
         type: string
 
@@ -49,7 +49,7 @@ jobs:
         fi
         printf 'checked-out SHA: %s\n' "$checked_out_sha"
   build-and-test:
-    name: Ubuntu / ${{ matrix.name }} / ASan + UBSan
+    name: ${{ matrix.mutant }} Ubuntu / ${{ matrix.name }} / ASan + UBSan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
