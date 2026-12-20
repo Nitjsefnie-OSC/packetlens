@@ -592,6 +592,7 @@ TEST_CASE("Decoder reads each known TCP option", "[decoder][tcp][options]") {
              Case{{2, 4, 0xff, 0x01}, TcpMss{0xff01}},
              Case{{3, 3, 7}, TcpWindowScale{7}},
              Case{{3, 3, 14}, TcpWindowScale{14}},
+             Case{{3, 3, 0xff}, TcpWindowScale{255}},
              Case{{4, 2}, TcpSackPermitted{}},
              Case{{8, 10, 0, 0, 0, 100, 0, 0, 0, 200}, TcpTimestamps{100, 200}},
              Case{{8, 10, 0x81, 0x02, 0x03, 0x04, 0xf5, 0x06, 0x07, 0x08},

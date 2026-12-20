@@ -219,10 +219,10 @@ TEST_CASE("Formatter prints known TCP options in header order", "[formatter]") {
     packet.transport = tcp;
     CHECK(TextFormatter::format(frame, packet) == line + ", options [ts 100 200]");
 
-    tcp.options = {TcpWindowScale{14}, TcpTimestamps{4294967295u, 0}, TcpMss{65535}};
+    tcp.options = {TcpWindowScale{14}, TcpTimestamps{4294967295u, 2147483648u}, TcpMss{65535}};
     packet.transport = tcp;
     CHECK(TextFormatter::format(frame, packet) ==
-          line + ", options [wscale 14, ts 4294967295 0, mss 65535]");
+          line + ", options [wscale 14, ts 4294967295 2147483648, mss 65535]");
 
     // The mark follows the options it applies to.
     tcp.options = {TcpMss{1460}};

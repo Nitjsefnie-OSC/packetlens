@@ -51,7 +51,7 @@ namespace {
             fmt::gmtime(time), fractional_us);
     }
 
-    // Each TCP option as tcpdump prints it.
+    // Each known TCP option as the TCP line shows it.
     struct TcpOptionText {
         std::string operator()(const TcpMss& mss) const {
             return fmt::format("mss {}", mss.value);
