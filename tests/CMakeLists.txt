@@ -22,7 +22,7 @@ target_link_libraries(socket_source_tests PRIVATE packetlens_core Catch2::Catch2
 target_compile_options(socket_source_tests PRIVATE ${PACKETLENS_WARNINGS})
 target_link_options(socket_source_tests PRIVATE
     -Wl,--wrap=socket -Wl,--wrap=if_nametoindex -Wl,--wrap=bind
-    -Wl,--wrap=setsockopt -Wl,--wrap=recv -Wl,--wrap=close
+    -Wl,--wrap=setsockopt -Wl,--wrap=recv -Wl,--wrap=recvmsg -Wl,--wrap=close
 )
 catch_discover_tests(socket_source_tests)
 
