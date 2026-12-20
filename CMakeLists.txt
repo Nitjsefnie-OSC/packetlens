@@ -19,6 +19,8 @@ add_library(packetlens_core STATIC
     src/packetlens/capture/socket_source.cpp
     src/packetlens/cli/cli.cpp
     src/packetlens/decode/decoder.cpp
+    src/packetlens/flow_table.cpp
+    src/packetlens/output/summary_formatter.cpp
     src/packetlens/output/text_formatter.cpp
     src/packetlens/process.cpp
     src/packetlens/statistics.cpp

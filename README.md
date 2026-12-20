@@ -10,6 +10,8 @@ header information.
 - Classic PCAP 2.4 input with Ethernet frames.
 - Ethernet II and IPv4 header decoding.
 - TCP ports, sequence numbers, options (mss, sackOK, wscale, ts), and UDP datagram lengths.
+- ICMP echo, destination unreachable and time exceeded messages.
+- Summary of a capture with the largest flows.
 - Optional packet count limit.
 
 The current version is `0.2.0`.
@@ -71,12 +73,41 @@ A mark at the end of a line means that the packet was not fully decoded:
 | `[malformed]` | The packet has an impossible header field or length |
 | `[later fragment]` | An IP fragment without the TCP or UDP header |
 
+Show totals and the 10 largest flows instead of packets:
+
+```sh
+./build/packetlens --read tests/fixtures/sample_udp.pcap --summary
+```
+
+```text
+Packets                        3
+Original bytes               180
+Captured bytes               180
+
+Protocols
+  UDP                          3
+
+Decode results
+  Complete                     3
+
+Top flows by original bytes (3 of 3)
+           Bytes         Packets  Flow
+              60               1  UDP 192.0.2.1.40000 > 198.51.100.2.9000
+              60               1  UDP 192.0.2.1.40001 > 198.51.100.2.9000
+              60               1  UDP 192.0.2.1.40002 > 198.51.100.2.9000
+```
+
+A flow is one direction of a TCP or UDP connection, so a connection with replies has two.
+Original bytes include those that a shortened capture did not store. A live capture needs
+`--count`, because Ctrl+C ends the program before it can print the summary.
+
 | Option | Description |
 | --- | --- |
 | `-i, --interface <name>` | Network interface to capture from |
 | `-r, --read <file>` | Read Ethernet packets from a classic PCAP file |
 | `-c, --count <number>` | Stop after N packets; 0 means unlimited |
 | `-e, --ethernet` | Show source and destination MAC addresses after the timestamp |
+| `-s, --summary` | Show totals and the top 10 flows instead of packets |
 | `-h, --help` | Show help |
 | `-V, --version` | Show version |
 

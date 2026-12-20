@@ -21,6 +21,12 @@ Read packets from the specified PCAP file.
 Stop after processing the specified number of packets.
 A value of 0 means unlimited packets.
 .TP
+.BR \-s ", " \-\-summary
+Show totals and the 10 largest TCP and UDP flows instead of packets.
+A flow is one direction of a connection.
+With \-\-interface, \-\-count is required.
+This option cannot be used together with \-\-ethernet.
+.TP
 .BR \-h ", " \-\-help
 Display the help message and exit.
 .TP

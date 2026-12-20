@@ -14,6 +14,7 @@ using packetlens::FormatOptions;
 using packetlens::PacketSource;
 using packetlens::RawFrame;
 using packetlens::process;
+using packetlens::summarize;
 
 namespace {
 // Returns the given frames in order and counts how it is used.
@@ -58,6 +59,12 @@ class FailingFlush : public std::stringbuf {
 std::string line(std::size_t size) {
     return "00:00:00.000000 Ethernet, ethertype 0x88b5, captured "
         + std::to_string(size) + " bytes\n";
+}
+
+bool starts_with_totals(const std::string& summary, const std::string& packets,
+                        const std::string& bytes) {
+    return summary.starts_with("Packets" + std::string(25 - packets.size(), ' ') + packets + "\n"
+                               "Original bytes" + std::string(18 - bytes.size(), ' ') + bytes + "\n");
 }
 }
 
@@ -141,4 +148,42 @@ TEST_CASE("process reports output that cannot be flushed", "[process]") {
     std::ostream out(&buffer);
     CHECK_THROWS_AS(process(source, out, 0), std::runtime_error);
     CHECK(source.reads == 2);
+}
+
+TEST_CASE("summarize writes one summary instead of packets", "[process][summary]") {
+    FakeSource source({ethernet(20), ethernet(21), ethernet(22)});
+    std::ostringstream out;
+    SECTION("until end of input") {
+        CHECK(summarize(source, out, 0) == 3);
+        CHECK(starts_with_totals(out.str(), "3", "63"));
+        CHECK(source.reads == 4);
+    }
+    SECTION("up to the limit") {
+        CHECK(summarize(source, out, 2) == 2);
+        CHECK(starts_with_totals(out.str(), "2", "41"));
+        CHECK(source.reads == 2);
+    }
+    CHECK(out.str().find("ethertype") == std::string::npos);
+}
+
+TEST_CASE("summarize writes the summary before passing on a source error", "[process][summary]") {
+    FakeSource source({ethernet(20), ethernet(21)});
+    source.throw_on_read = 2;
+    std::ostringstream out;
+    CHECK_THROWS_AS(summarize(source, out, 0), std::runtime_error);
+    CHECK(starts_with_totals(out.str(), "1", "20"));
+}
+
+TEST_CASE("summarize reports output errors", "[process][summary]") {
+    FakeSource source({ethernet(20)});
+    SECTION("write") {
+        FailingWrite buffer;
+        std::ostream out(&buffer);
+        CHECK_THROWS_AS(summarize(source, out, 0), std::runtime_error);
+    }
+    SECTION("flush") {
+        FailingFlush buffer;
+        std::ostream out(&buffer);
+        CHECK_THROWS_AS(summarize(source, out, 0), std::runtime_error);
+    }
 }

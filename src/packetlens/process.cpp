@@ -1,33 +1,75 @@
 #include <packetlens/process.hpp>
 #include <packetlens/decode/decoder.hpp>
+#include <packetlens/flow_table.hpp>
+#include <packetlens/output/summary_formatter.hpp>
 #include <packetlens/output/text_formatter.hpp>
+#include <packetlens/statistics.hpp>
 
 #include <ostream>
 #include <stdexcept>
 
-namespace {
-    void check_output(const std::ostream& out) {
-        if (!out) {
-            throw std::runtime_error("failed to write output");
+namespace packetlens {
+    namespace {
+        void check_output(const std::ostream& out) {
+            if (!out) {
+                throw std::runtime_error("failed to write output");
+            }
+        }
+
+        // Buffered text may fail only when it is flushed, for example on a full disk.
+        void flush_output(std::ostream& out) {
+            out.flush();
+            check_output(out);
+        }
+
+        // Calls handle(frame, packet) for each frame and returns their number.
+        template <typename Handler>
+        std::size_t for_each_packet(PacketSource& source, std::size_t limit, Handler handle) {
+            const Decoder decoder;
+            RawFrame frame;
+            std::size_t count = 0;
+
+            // Check the limit first: another read could block on a live source.
+            while ((limit == 0 || count < limit) && source.receive(frame)) {
+                ++count;
+                handle(frame, decoder.decode(frame));
+            }
+            return count;
         }
     }
-}
 
-std::size_t packetlens::process(PacketSource& source, std::ostream& out, std::size_t limit,
-                                const FormatOptions& options) {
-    const Decoder decoder;
-    RawFrame frame;
-    std::size_t count = 0;
-
-    // Check the limit first: another read could block on a live source.
-    while ((limit == 0 || count < limit) && source.receive(frame)) {
-        ++count;
-        out << TextFormatter::format(frame, decoder.decode(frame), options) << "\n";
-        check_output(out);
+    std::size_t process(PacketSource& source, std::ostream& out, std::size_t limit,
+                        const FormatOptions& options) {
+        const auto count = for_each_packet(source, limit,
+            [&](const RawFrame& frame, const DecodedPacket& packet) {
+                out << TextFormatter::format(frame, packet, options) << "\n";
+                check_output(out);
+            });
+        flush_output(out);
+        return count;
     }
 
-    // Buffered text may fail only now, for example on a full disk.
-    out.flush();
-    check_output(out);
-    return count;
+    std::size_t summarize(PacketSource& source, std::ostream& out, std::size_t limit) {
+        Statistics statistics;
+        FlowTable flows;
+        const auto write_summary = [&] {
+            out << format_summary(statistics, flows);
+            flush_output(out);
+        };
+
+        std::size_t count = 0;
+        try {
+            count = for_each_packet(source, limit,
+                [&](const RawFrame& frame, const DecodedPacket& packet) {
+                    statistics.add(frame, packet);
+                    flows.add(frame, packet);
+                });
+        } catch (...) {
+            // A broken file can still contain millions of good packets before the error.
+            write_summary();
+            throw;
+        }
+        write_summary();
+        return count;
+    }
 }

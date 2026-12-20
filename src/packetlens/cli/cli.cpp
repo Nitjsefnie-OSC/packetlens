@@ -33,6 +33,7 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
         {"output",    required_argument, nullptr, 'o'},
         {"count",     required_argument, nullptr, 'c'},
         {"ethernet",  no_argument,       nullptr, 'e'},
+        {"summary",   no_argument,       nullptr, 's'},
         {"json",      no_argument,       nullptr, 'j'},
         {"quiet",     no_argument,       nullptr, 'q'},
         {"verbose",   no_argument,       nullptr, 'v'},
@@ -41,7 +42,7 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
         {nullptr,     0,                 nullptr,  0}
     };
 
-    constexpr const char* shortOptions = ":i:r:f:o:c:jqevhV";
+    constexpr const char* shortOptions = ":i:r:f:o:c:jqesvhV";
 
     while (true) {
         const int option = getopt_long(
@@ -81,6 +82,9 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
         }
         case 'e':
             options.showEthernet = true;
+            break;
+        case 's':
+            options.showSummary = true;
             break;
         case 'j':
             throw_unsupported_option("--json");
@@ -149,6 +153,19 @@ void CliParser::validate_(const CliOptions& options) {
             "--interface and --read cannot be used together"
         );
     }
+
+    if (options.showSummary && options.showEthernet) {
+        throw std::invalid_argument(
+            "--summary and --ethernet cannot be used together"
+        );
+    }
+
+    // Ctrl+C ends the program at once, so an unlimited live capture would never print its summary.
+    if (options.showSummary && hasInterface && options.packet_count == 0) {
+        throw std::invalid_argument(
+            "--summary with --interface needs --count above 0"
+        );
+    }
 }
 
 void CliParser::printHelp(std::string_view programName)
@@ -163,6 +180,7 @@ void CliParser::printHelp(std::string_view programName)
         << "Other:\n"
         << "  -c, --count <number>     Stop after N packets (0 = unlimited)\n"
         << "  -e, --ethernet           Show source and destination MAC addresses\n"
+        << "  -s, --summary            Show totals and the top 10 flows instead of packets\n"
         << "  -h, --help               Show this help message\n"
         << "  -V, --version            Show version information\n";
 }

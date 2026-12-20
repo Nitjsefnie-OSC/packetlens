@@ -42,6 +42,7 @@ TEST_CASE("CLI accepts an interface with default options", "[cli]") {
     CHECK_FALSE(options.showHelp);
     CHECK_FALSE(options.showVersion);
     CHECK_FALSE(options.showEthernet);
+    CHECK_FALSE(options.showSummary);
 }
 
 TEST_CASE("CLI parses short and long option values", "[cli]") {
@@ -59,6 +60,11 @@ TEST_CASE("CLI parses short and long option values", "[cli]") {
         CHECK(parse({"-i", "lo", "-e"}).showEthernet);
         CHECK(parse({"--interface", "lo", "--ethernet"}).showEthernet);
         CHECK(parse({"-r", "capture.pcap", "--ethernet"}).showEthernet);
+    }
+    SECTION("summary") {
+        CHECK(parse({"-r", "capture.pcap", "-s"}).showSummary);
+        CHECK(parse({"--read", "capture.pcap", "--summary"}).showSummary);
+        CHECK(parse({"-i", "lo", "-c", "10", "--summary"}).showSummary);
     }
     SECTION("file input") {
         const auto options = parse({"-r", "capture.pcap"});
@@ -123,6 +129,15 @@ TEST_CASE("CLI rejects invalid option combinations", "[cli]") {
     CHECK_THROWS_AS(parse({"-i", ""}), std::invalid_argument);
     CHECK_THROWS_AS(parse({"-r", ""}), std::invalid_argument);
     CHECK_THROWS_AS(parse({"-i", "lo", "-r", "capture.pcap"}), std::invalid_argument);
+}
+
+TEST_CASE("CLI rejects a summary that could not be shown as asked", "[cli]") {
+    check_invalid_argument({"-r", "capture.pcap", "--summary", "--ethernet"},
+                           "--summary and --ethernet cannot be used together");
+    check_invalid_argument({"-i", "lo", "--summary"},
+                           "--summary with --interface needs --count above 0");
+    check_invalid_argument({"-i", "lo", "--summary", "-c", "0"},
+                           "--summary with --interface needs --count above 0");
 }
 
 TEST_CASE("CLI rejects unknown options and missing option values", "[cli]") {
