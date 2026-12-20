@@ -5,10 +5,12 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 using packetlens::DecodedPacket;
 using packetlens::DecodeStatus;
@@ -17,6 +19,11 @@ using packetlens::IcmpInfo;
 using packetlens::NetworkProtocol;
 using packetlens::RawFrame;
 using packetlens::TcpInfo;
+using packetlens::TcpMss;
+using packetlens::TcpOption;
+using packetlens::TcpSackPermitted;
+using packetlens::TcpTimestamps;
+using packetlens::TcpWindowScale;
 using packetlens::TextFormatter;
 using packetlens::TransportProtocol;
 using packetlens::UdpInfo;
@@ -42,6 +49,37 @@ namespace {
         const auto time = system_clock::to_time_t(whole_seconds);
         return fmt::format("{:%H:%M:%S}.{:06}",
             fmt::gmtime(time), fractional_us);
+    }
+
+    // Each TCP option as tcpdump prints it.
+    struct TcpOptionText {
+        std::string operator()(const TcpMss& mss) const {
+            return fmt::format("mss {}", mss.value);
+        }
+        std::string operator()(const TcpWindowScale& window_scale) const {
+            return fmt::format("wscale {}", window_scale.shift);
+        }
+        std::string operator()(const TcpSackPermitted&) const {
+            return "sackOK";
+        }
+        std::string operator()(const TcpTimestamps& timestamps) const {
+            return fmt::format("ts {} {}", timestamps.value, timestamps.echo_reply);
+        }
+    };
+
+    // Nothing when no known option was decoded, so such lines stay unchanged.
+    std::string format_tcp_options(const std::vector<TcpOption>& options) {
+        if (options.empty()) {
+            return "";
+        }
+        std::string text = ", options [";
+        for (std::size_t i = 0; i < options.size(); ++i) {
+            if (i > 0) {
+                text += ", ";
+            }
+            text += std::visit(TcpOptionText{}, options[i]);
+        }
+        return text + "]";
     }
 
     // Unsupported protocols get no mark: the line already shows the protocol.
@@ -84,12 +122,13 @@ namespace {
 
             if (const auto* tcp = std::get_if<TcpInfo>(&packet.transport)) {
                 return fmt::format(
-                    "{} IP {}.{} > {}.{}: TCP, seq {}, ack {}",
+                    "{} IP {}.{} > {}.{}: TCP, seq {}, ack {}{}",
                     prefix,
                     source, tcp->source_port,
                     destination, tcp->destination_port,
                     tcp->sequence_number,
-                    tcp->acknowledgment_number
+                    tcp->acknowledgment_number,
+                    format_tcp_options(tcp->options)
                 );
             }
 
