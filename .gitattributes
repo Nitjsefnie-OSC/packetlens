@@ -1,2 +1,2 @@
-CMakeLists.txt text eol=lf
-docs/packetlens.1.in text eol=lf
+* text=auto eol=lf
+*.pcap binary
