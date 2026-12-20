@@ -3,6 +3,7 @@ add_executable(packetlens_tests
     decode/decoder_tests.cpp
     detail/byte_utils_tests.cpp
     capture/pcap_source_tests.cpp
+    capture/pcap_writer_tests.cpp
     flow_table_tests.cpp
     output/summary_formatter_tests.cpp
     output/text_formatter_tests.cpp

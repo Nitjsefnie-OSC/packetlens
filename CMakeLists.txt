@@ -16,6 +16,7 @@ set(PACKETLENS_WARNINGS -Wall -Wextra -Wpedantic)
 add_library(packetlens_core STATIC
     src/packetlens/application.cpp
     src/packetlens/capture/pcap_source.cpp
+    src/packetlens/capture/pcap_writer.cpp
     src/packetlens/capture/socket_source.cpp
     src/packetlens/cli/cli.cpp
     src/packetlens/decode/decoder.cpp
