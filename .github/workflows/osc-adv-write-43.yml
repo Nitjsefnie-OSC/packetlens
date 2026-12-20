@@ -77,7 +77,7 @@ jobs:
               cmp $f.txt $f.again
               tcpdump --nano -nn -r $f.pcap > $f.dump 2> $f.err
               cat $f.err
-              ! grep -iE 'truncated|bad|error' $f.err
+              if grep -iE 'truncated|bad|error' $f.err; then exit 1; fi
               echo "packets in file: $(wc -l < $f.dump); sent: $packets"
               test "$(wc -l < $f.dump)" -ge $packets
               if [ -z "$mode" ]; then test "$(wc -l < $f.dump)" -eq "$(wc -l < $f.txt)"; head -3 $f.dump; else cat $f.txt; fi
