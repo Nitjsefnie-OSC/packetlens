@@ -18,7 +18,11 @@ int Application::run(const CliOptions& options) {
     }
 
     source->open();
-    process(*source, std::cout, options.packet_count, FormatOptions{options.showEthernet});
+    if (options.showSummary) {
+        summarize(*source, std::cout, options.packet_count);
+    } else {
+        process(*source, std::cout, options.packet_count, FormatOptions{options.showEthernet});
+    }
     source->close();
 
     return 0;

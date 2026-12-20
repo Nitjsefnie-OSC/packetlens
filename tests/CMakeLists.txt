@@ -3,6 +3,8 @@ add_executable(packetlens_tests
     decode/decoder_tests.cpp
     detail/byte_utils_tests.cpp
     capture/pcap_source_tests.cpp
+    flow_table_tests.cpp
+    output/summary_formatter_tests.cpp
     output/text_formatter_tests.cpp
     process_tests.cpp
     statistics_tests.cpp
@@ -43,6 +45,16 @@ add_test(NAME cli.read_pcap_ethernet
         -DEXPECTED_STDOUT_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sample_udp_ethernet.expected.txt
         -DEXPECTED_STDERR=^$
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/check_cli.cmake
+)
+add_test(NAME cli.read_pcap_summary
+    COMMAND ${CMAKE_COMMAND}
+        -DPROGRAM=$<TARGET_FILE:packetlens>
+        -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sample_udp.pcap
+        -DEXTRA_ARGUMENTS=--summary
+        -DEXPECTED_EXIT=0
+        -DEXPECTED_STDOUT_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sample_udp_summary.expected.txt
+        -DEXPECTED_STDERR=^$
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/check_cli.cmake
 )
 # Both packets are cut to 96 bytes, like a capture made with "tcpdump -s 96".
 add_test(NAME cli.read_shortened_pcap

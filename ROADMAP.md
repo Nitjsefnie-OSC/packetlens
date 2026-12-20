@@ -52,7 +52,7 @@ Steps 1–7 lead to 1.0 and should be done in order. Steps 8–10 can be done in
 **Goal:** summarize a capture for people and scripts.
 
 - [x] Count packets, bytes, protocols and decode results (#48).
-- [ ] Add `--summary` with the top 10 flows by bytes.
+- [x] Add `--summary` with the top 10 flows by bytes.
 - [ ] Add `--summary --json` with a `schema_version` field.
 - [ ] Stop cleanly on Ctrl+C and print the summary, even on an idle interface.
 
@@ -101,7 +101,7 @@ packetlens --summary --jobs 4 a.pcap b.pcap c.pcap
 
 **Goal:** publish a version that others can rely on.
 
-- [ ] Build with GCC and Clang in CI.
+- [x] Build with GCC and Clang in CI (#30).
 - [ ] Document every option, the JSON fields and the limitations.
 - [ ] Add a GTP-U example and the measurements to the README.
 - [ ] Attach a Linux binary to the GitHub release.
