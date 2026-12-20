@@ -29,7 +29,31 @@ TEST_CASE("Formatter prints TCP unsigned sequence numbers", "[formatter]") {
     packet.ipv4->destination = {198, 51, 100, 2};
     packet.transport = TcpInfo{49153, 443, 0xffffffffu, 0x80000000u, 20};
     CHECK(TextFormatter::format(frame, packet) ==
-          "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 4294967295, ack 2147483648");
+          "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, flags [none], seq 4294967295, ack 2147483648");
+}
+
+TEST_CASE("Formatter prints TCP flags in bit order", "[formatter]") {
+    RawFrame frame;
+    frame.timestamp = std::chrono::system_clock::time_point{};
+    DecodedPacket packet;
+    packet.ethernet = EthernetInfo{};
+    packet.ipv4 = IPv4Info{};
+    packet.ipv4->source = {192, 0, 2, 1};
+    packet.ipv4->destination = {198, 51, 100, 2};
+
+    struct Case { std::uint8_t flags; std::string text; };
+    for (const auto& [flags, text] : {
+             Case{0x00, "none"}, Case{0x01, "F"}, Case{0x02, "S"}, Case{0x04, "R"},
+             Case{0x08, "P"}, Case{0x10, "."}, Case{0x20, "U"},
+             Case{0x12, "S."}, Case{0x18, "P."}, Case{0x11, "F."}, Case{0x3f, "FSRP.U"},
+             // ECE and CWR are not shown.
+             Case{0xc2, "S"}, Case{0xff, "FSRP.U"}}) {
+        CAPTURE(flags);
+        packet.transport = TcpInfo{49153, 443, 1, 2, 20, flags};
+        CHECK(TextFormatter::format(frame, packet) ==
+              "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, flags [" + text +
+              "], seq 1, ack 2");
+    }
 }
 
 TEST_CASE("Formatter handles missing layers without assuming packet validity", "[formatter]") {
@@ -170,7 +194,7 @@ TEST_CASE("Formatter adds the mark after every kind of line", "[formatter]") {
         packet.ipv4->destination = {198, 51, 100, 2};
         packet.transport = TcpInfo{49153, 443, 1, 1, 20};
         CHECK(TextFormatter::format(frame, packet) ==
-              "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 1, ack 1 [truncated]");
+              "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, flags [none], seq 1, ack 1 [truncated]");
     }
 }
 
@@ -208,7 +232,7 @@ TEST_CASE("Formatter prints known TCP options in header order", "[formatter]") {
     packet.ipv4 = IPv4Info{};
     packet.ipv4->source = {192, 0, 2, 1};
     packet.ipv4->destination = {198, 51, 100, 2};
-    const std::string line = "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 1, ack 0";
+    const std::string line = "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, flags [none], seq 1, ack 0";
     auto tcp = TcpInfo{49153, 443, 1, 0, 32};
 
     tcp.options = {TcpMss{1460}, TcpSackPermitted{}, TcpWindowScale{7}};

@@ -140,6 +140,23 @@ TEST_CASE("Decoder reads IPv4 and TCP fields in network byte order", "[decoder][
     CHECK_FALSE(has_udp(packet));
 }
 
+TEST_CASE("Decoder reads every value of the TCP flags", "[decoder][tcp]") {
+    // With options, the flags are still byte 13 of the TCP header.
+    for (const auto ip_length : {20u, 24u}) {
+        for (const auto tcp_length : {20u, 24u}) {
+            for (unsigned flags = 0; flags <= 0xff; ++flags) {
+                CAPTURE(ip_length, tcp_length, flags);
+                auto frame = tcp(ip_length, tcp_length);
+                frame.data[14 + ip_length + 13] = static_cast<std::uint8_t>(flags);
+                const auto packet = decode(frame);
+                REQUIRE(has_tcp(packet));
+                CHECK(std::get<TcpInfo>(packet.transport).flags == flags);
+                CHECK(std::get<TcpInfo>(packet.transport).header_length == tcp_length);
+            }
+        }
+    }
+}
+
 TEST_CASE("Decoder respects IPv4 and TCP options", "[decoder][ipv4][tcp]") {
     for (const auto ip_length : {20u, 24u, 60u}) {
         for (const auto tcp_length : {20u, 24u, 60u}) {
@@ -571,7 +588,7 @@ TEST_CASE("Decoder reads the TCP options of a connection start", "[decoder][tcp]
     CHECK(tcp_info(packet).options ==
           (std::vector<TcpOption>{TcpMss{1460}, TcpSackPermitted{}, TcpWindowScale{7}}));
     CHECK(TextFormatter::format(frame, packet) ==
-          "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 1, ack 0, "
+          "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, flags [S], seq 1, ack 0, "
           "options [mss 1460, sackOK, wscale 7]");
 
     for (const auto& payload : kPayloads) {
@@ -638,7 +655,7 @@ TEST_CASE("Decoder skips padding, the end of the list and unknown TCP options", 
                 // Without known options the line is the same as without any options.
                 CHECK(TextFormatter::format(frame, packet) ==
                       "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: "
-                      "TCP, seq 2309737967, ack 4275878552");
+                      "TCP, flags [none], seq 2309737967, ack 4275878552");
             }
         }
     }

@@ -9,7 +9,7 @@ header information.
 - Live packet capture from a selected network interface.
 - Classic PCAP 2.4 input with Ethernet frames.
 - Ethernet II and IPv4 header decoding.
-- TCP ports, sequence numbers, options (mss, sackOK, wscale, ts), and UDP datagram lengths.
+- TCP ports, flags, sequence numbers, options (mss, sackOK, wscale, ts), and UDP datagram lengths.
 - ICMP echo, destination unreachable and time exceeded messages.
 - Summary of a capture with the largest flows.
 - Optional packet count limit.
@@ -64,6 +64,13 @@ Output:
 
 Each line shows the UTC timestamp to microsecond precision, source and destination
 IPv4 addresses and ports, protocol, and UDP payload length in bytes.
+
+A TCP line shows the flags in square brackets: `F` FIN, `S` SYN, `R` RST, `P` PSH, `.` ACK
+and `U` URG, or `[none]`:
+
+```text
+22:13:20.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, flags [S.], seq 1, ack 2
+```
 
 A mark at the end of a line means that the packet was not fully decoded:
 

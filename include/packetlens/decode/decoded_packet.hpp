@@ -91,6 +91,10 @@ namespace packetlens {
 
         std::uint8_t header_length;
 
+        /// Byte 13 of the header: FIN 0x01, SYN 0x02, RST 0x04, PSH 0x08, ACK 0x10, URG 0x20,
+        /// ECE 0x40, CWR 0x80.
+        std::uint8_t flags{0};
+
         /// Known options in header order. Padding, the end of the list and other kinds are skipped.
         std::vector<TcpOption> options{};
     };
