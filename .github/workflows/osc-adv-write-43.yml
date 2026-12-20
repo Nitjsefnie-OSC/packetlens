@@ -1,0 +1,125 @@
+# Runs the compiled program: --write on files and on a real loopback capture, checked with tcpdump.
+name: OSC write option end to end
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character commit SHA to validate'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  write-option:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.target_ref }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Provenance
+        run: |
+          echo "tested_target_ref=${{ inputs.target_ref }}"
+          printf 'checked-out SHA: %s\n' "$(git rev-parse HEAD)"
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq tcpdump
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --parallel 2
+          cp build/packetlens /tmp/pl
+          mkdir /tmp/w
+          tcpdump --version
+      - name: Files read and written again
+        run: |
+          set -euxo pipefail
+          for name in sample_udp shortened; do
+            in=tests/fixtures/$name.pcap; out=/tmp/w/$name.pcap
+            /tmp/pl --read "$in" --write "$out" > "/tmp/w/$name.txt"
+            diff "tests/fixtures/$name.expected.txt" "/tmp/w/$name.txt"
+            /tmp/pl --read "$out" | diff "/tmp/w/$name.txt" -
+            tcpdump --nano -nn -tttt -vv -XX -r "$in" > /tmp/w/a.txt
+            tcpdump --nano -nn -tttt -vv -XX -r "$out" > /tmp/w/b.txt
+            test -s /tmp/w/b.txt
+            diff /tmp/w/a.txt /tmp/w/b.txt
+            cat /tmp/w/b.txt
+            /tmp/pl --read "$in" --summary -w "$out.s" | diff <(/tmp/pl --read "$in" --summary) -
+            cmp "$out" "$out.s"
+          done
+      - name: Live capture stopped by Ctrl+C
+        if: ${{ !cancelled() }}
+        run: |
+          set -euxo pipefail
+          cat > /tmp/w/traffic.py <<'PY'
+          import socket, sys, time
+          time.sleep(2)
+          s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+          s6 = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+          for i in range(int(sys.argv[1])):
+              s.sendto(b"x" * (i * 37 % 1400), ("127.0.0.1", 9))
+              if i % 50 == 0:
+                  s6.sendto(b"six", ("::1", 9))
+                  time.sleep(0.005)
+          PY
+          for mode in "" --summary; do
+            for packets in 20 3000; do
+              f=/tmp/w/live$mode-$packets
+              python3 /tmp/w/traffic.py $packets &
+              # --foreground: without it timeout sends the signal twice, and a second one ends the program at once.
+              sudo timeout --foreground --preserve-status -s INT 6 /tmp/pl -i lo $mode --write $f.pcap > $f.txt
+              wait
+              test -s $f.txt
+              /tmp/pl --read $f.pcap $mode > $f.again
+              cmp $f.txt $f.again
+              tcpdump --nano -nn -r $f.pcap > $f.dump 2> $f.err
+              cat $f.err
+              ! grep -iE 'truncated|bad|error' $f.err
+              echo "packets in file: $(wc -l < $f.dump); sent: $packets"
+              test "$(wc -l < $f.dump)" -ge $packets
+              if [ -z "$mode" ]; then test "$(wc -l < $f.dump)" -eq "$(wc -l < $f.txt)"; head -3 $f.dump; else cat $f.txt; fi
+            done
+          done
+          python3 /tmp/w/traffic.py 20 &
+          sudo /tmp/pl -i lo -c 7 -w /tmp/w/count.pcap
+          wait
+          test "$(tcpdump -nn -r /tmp/w/count.pcap | wc -l)" -eq 7
+      - name: Refusals and errors
+        if: ${{ !cancelled() }}
+        run: |
+          set -euxo pipefail
+          cd /tmp/w
+          cp "$GITHUB_WORKSPACE/tests/fixtures/sample_udp.pcap" in.pcap
+          ln -s in.pcap soft.pcap; ln in.pcap hard.pcap
+          before=$(sha256sum < in.pcap)
+          fails() { local rc=0; "$@" > out.txt 2> err.txt || rc=$?; cat err.txt; test $rc -eq 1; grep -q '^error: ' err.txt; }
+          for o in in.pcap ./in.pcap /tmp/w/in.pcap soft.pcap hard.pcap; do
+            fails /tmp/pl -r in.pcap -w $o; fails /tmp/pl -r $o -w in.pcap --summary
+            test "$before" = "$(sha256sum < in.pcap)"
+          done
+          fails /tmp/pl -r /dev/stdin -w in.pcap < in.pcap
+          test "$before" = "$(sha256sum < in.pcap)"
+          echo precious > old.pcap
+          fails /tmp/pl -r missing.pcap -w old.pcap
+          fails /tmp/pl -r old.pcap -w old.pcap
+          fails /tmp/pl -r "$GITHUB_WORKSPACE/README.md" -w old.pcap
+          fails sudo /tmp/pl -i nosuch0 -w old.pcap
+          fails /tmp/pl -i lo -w old.pcap
+          test "$(cat old.pcap)" = precious
+          fails /tmp/pl -r in.pcap -w /dev/full
+          fails /tmp/pl -r in.pcap -w /no/such/dir/x.pcap
+          python3 - <<'PY'
+          d = open("in.pcap", "rb").read()
+          open("big.pcap", "wb").write(d[:24] + d[24:] * 20000)
+          open("broken.pcap", "wb").write(d[:24] + d[24:] * 3 + b"\x01\x02\x03")
+          PY
+          sudo mkdir -p /mnt/small; sudo mount -t tmpfs -o size=64k,mode=777 tmpfs /mnt/small
+          fails /tmp/pl -r big.pcap -w /mnt/small/out.pcap --summary
+          cat out.txt; test -s out.txt
+          fails /tmp/pl -r big.pcap -w /mnt/small/out.pcap
+          test -s out.txt
+          fails /tmp/pl -r broken.pcap -w saved.pcap
+          /tmp/pl -r saved.pcap | diff out.txt -
