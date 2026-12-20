@@ -15,6 +15,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include <poll.h>
 #include <sys/uio.h>
 
 using packetlens::RawFrame;
@@ -26,7 +27,8 @@ static_assert(std::is_nothrow_move_constructible_v<SocketSource>);
 static_assert(std::is_nothrow_move_assignable_v<SocketSource>);
 
 namespace {
-enum class Failure { none, socket, interface, timestamps, bind, membership, receive };
+enum class Failure { none, socket, interface, timestamps, bind, membership, poll, receive };
+constexpr int kStopFd = 9999;
 struct ControlMessage {
     int level;
     int type;
@@ -45,6 +47,11 @@ struct FakeSocket {
     std::size_t receive_capacity = 0;
     int receive_flags = 0;
     bool interrupt_once = false;
+    int poll_calls = 0;
+    int poll_interrupts = 0;
+    bool packet_ready = true;
+    /// The stop arrives during this call to poll; 0 means never.
+    int stop_at_poll = 0;
     std::vector<int> closed;
     std::vector<std::uint8_t> payload{0x01, 0x80, 0xff};
     std::vector<ControlMessage> control;
@@ -150,6 +157,25 @@ extern "C" ssize_t __wrap_recvmsg(int fd, msghdr* message, int flags) {
     store_control_messages(*message);
     // Like the kernel, return the full length only when asked to.
     return static_cast<ssize_t>((flags & MSG_TRUNC) != 0 ? fake.payload.size() : count);
+}
+// Like the kernel, ignores negative descriptors and reports each ready one.
+extern "C" int __wrap_poll(pollfd* descriptors, nfds_t count, int timeout) {
+    ++fake.poll_calls;
+    CHECK(timeout == -1);
+    if (fake.failure == Failure::poll) { errno = ENOMEM; return -1; }
+    if (fake.poll_interrupts > 0) { --fake.poll_interrupts; errno = EINTR; return -1; }
+    const bool stopped = fake.stop_at_poll != 0 && fake.poll_calls >= fake.stop_at_poll;
+    int ready = 0;
+    for (nfds_t i = 0; i < count; ++i) {
+        auto& descriptor = descriptors[i];
+        const bool is_ready = descriptor.fd >= 0
+            && (descriptor.fd == kStopFd ? stopped : fake.packet_ready);
+        descriptor.revents = is_ready ? descriptor.events : short{0};
+        ready += is_ready ? 1 : 0;
+    }
+    // The real call would wait forever here.
+    REQUIRE(ready > 0);
+    return ready;
 }
 extern "C" int __real_close(int);
 extern "C" int __wrap_close(int fd) {
@@ -359,6 +385,69 @@ TEST_CASE_METHOD(SocketFixture, "SocketSource uses the current time without a ke
             check_current_time_is_used(source);
         }
     }
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource receive ends when a stop is requested", "[socket][stop]") {
+    SocketSource source("eth0", kStopFd);
+    source.open();
+    RawFrame frame;
+    frame.data = {1, 2};
+    SECTION("no packet arrives") {
+        fake.packet_ready = false;
+        fake.stop_at_poll = 1;
+    }
+    SECTION("more packets are waiting") {
+        fake.stop_at_poll = 1;
+    }
+    SECTION("the signal interrupts the wait") {
+        fake.packet_ready = false;
+        fake.poll_interrupts = 1;
+        fake.stop_at_poll = 2;
+    }
+    CHECK_FALSE(source.receive(frame));
+    CHECK(fake.receive_calls == 0);
+    CHECK(frame.data == (std::vector<std::uint8_t>{1, 2}));
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource checks for a stop before it retries recvmsg", "[socket][stop]") {
+    SocketSource source("eth0", kStopFd);
+    source.open();
+    fake.interrupt_once = true;
+    fake.stop_at_poll = 2;
+    RawFrame frame;
+    CHECK_FALSE(source.receive(frame));
+    CHECK(fake.receive_calls == 1);
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource receives packets until the stop", "[socket][stop]") {
+    SocketSource source("eth0", kStopFd);
+    source.open();
+    fake.stop_at_poll = 3;
+    RawFrame frame;
+    CHECK(source.receive(frame));
+    CHECK(source.receive(frame));
+    CHECK_FALSE(source.receive(frame));
+}
+
+TEST_CASE_METHOD(SocketFixture, "Moved SocketSources keep their stop descriptor", "[socket][stop]") {
+    SocketSource source("eth0", kStopFd);
+    source.open();
+    fake.stop_at_poll = 1;
+    RawFrame frame;
+    SocketSource constructed(std::move(source));
+    CHECK_FALSE(constructed.receive(frame));
+    SocketSource assigned("other");
+    assigned = std::move(constructed);
+    CHECK_FALSE(assigned.receive(frame));
+}
+
+TEST_CASE_METHOD(SocketFixture, "SocketSource reports a failed wait", "[socket][stop]") {
+    SocketSource source("eth0", kStopFd);
+    source.open();
+    fake.failure = Failure::poll;
+    RawFrame frame;
+    CHECK_THROWS_AS(source.receive(frame), std::system_error);
+    CHECK(fake.receive_calls == 0);
 }
 
 TEST_CASE_METHOD(SocketFixture, "SocketSource reports the original packet length", "[socket]") {

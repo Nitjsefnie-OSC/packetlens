@@ -9,6 +9,7 @@ add_executable(packetlens_tests
     output/text_formatter_tests.cpp
     process_tests.cpp
     statistics_tests.cpp
+    stop_signal_tests.cpp
 )
 target_link_libraries(packetlens_tests PRIVATE packetlens_core Catch2::Catch2WithMain)
 target_compile_options(packetlens_tests PRIVATE ${PACKETLENS_WARNINGS})
@@ -24,6 +25,7 @@ target_compile_options(socket_source_tests PRIVATE ${PACKETLENS_WARNINGS})
 target_link_options(socket_source_tests PRIVATE
     -Wl,--wrap=socket -Wl,--wrap=if_nametoindex -Wl,--wrap=bind
     -Wl,--wrap=setsockopt -Wl,--wrap=recvmsg -Wl,--wrap=close
+    -Wl,--wrap=poll
 )
 catch_discover_tests(socket_source_tests)
 

@@ -54,7 +54,7 @@ Steps 1–7 lead to 1.0 and should be done in order. Steps 8–10 can be done in
 - [x] Count packets, bytes, protocols and decode results (#48).
 - [x] Add `--summary` with the top 10 flows by bytes.
 - [ ] Add `--summary --json` with a `schema_version` field.
-- [ ] Stop cleanly on Ctrl+C and print the summary, even on an idle interface.
+- [x] Stop cleanly on Ctrl+C and print the summary, even on an idle interface.
 
 **Done when** text and JSON show the same numbers.
 

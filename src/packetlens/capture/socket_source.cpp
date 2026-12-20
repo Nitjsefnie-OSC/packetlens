@@ -10,6 +10,7 @@
 #include <ctime>
 #include <stdexcept>
 #include <utility>
+#include <poll.h>
 #include <sys/uio.h>
 
 using packetlens::SocketSource;
@@ -40,14 +41,15 @@ namespace {
     }
 }
 
-SocketSource::SocketSource(std::string_view interface)
-    :interface_(interface), fd_(-1), buffer_(BUFFER_SIZE) {
+SocketSource::SocketSource(std::string_view interface, int stop_fd)
+    :interface_(interface), fd_(-1), stop_fd_(stop_fd), buffer_(BUFFER_SIZE) {
 
 }
 
 SocketSource::SocketSource(SocketSource&& other) noexcept
     : interface_(std::move(other.interface_)),
       fd_(std::exchange(other.fd_, -1)),
+      stop_fd_(other.stop_fd_),
       buffer_(std::move(other.buffer_)) {
 }
 
@@ -57,6 +59,7 @@ SocketSource& SocketSource::operator=(SocketSource&& other) noexcept {
         interface_ = std::move(other.interface_);
         buffer_ = std::move(other.buffer_);
         fd_ = std::exchange(other.fd_, -1);
+        stop_fd_ = other.stop_fd_;
     }
     return *this;
 }
@@ -138,6 +141,18 @@ void SocketSource::open() {
     }
 }
 
+bool SocketSource::wait_for_packet() const {
+    // poll ignores a negative file descriptor, so this also works without stop_fd_.
+    std::array<pollfd, 2> descriptors{{{fd_, POLLIN, 0}, {stop_fd_, POLLIN, 0}}};
+    while (::poll(descriptors.data(), descriptors.size(), -1) < 0) {
+        if (errno != EINTR) {
+            throw std::system_error(errno, std::system_category(), "poll");
+        }
+    }
+    // Look at the stop first: a busy interface always has another packet.
+    return descriptors[1].revents == 0;
+}
+
 bool SocketSource::receive(RawFrame& frame) {
     if (fd_ == -1) {
         throw std::logic_error("socket source is not open");
@@ -148,6 +163,9 @@ bool SocketSource::receive(RawFrame& frame) {
     msghdr message{};
     ssize_t n;
     do {
+        if (!wait_for_packet()) {
+            return false;
+        }
         // recvmsg can change the lengths in the header, so each call gets a new one.
         message = msghdr{};
         message.msg_iov = &data;
