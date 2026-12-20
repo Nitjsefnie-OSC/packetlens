@@ -148,14 +148,6 @@ extern "C" ssize_t __wrap_recvmsg(int fd, msghdr* message, int flags) {
     // Like the kernel, return the full length only when asked to.
     return static_cast<ssize_t>((flags & MSG_TRUNC) != 0 ? fake.payload.size() : count);
 }
-// recv delivers the same packet, but cannot return control messages.
-extern "C" ssize_t __wrap_recv(int fd, void* buffer, std::size_t size, int flags) {
-    iovec data{buffer, size};
-    msghdr message{};
-    message.msg_iov = &data;
-    message.msg_iovlen = 1;
-    return __wrap_recvmsg(fd, &message, flags);
-}
 extern "C" int __real_close(int);
 extern "C" int __wrap_close(int fd) {
     if (fd < 10000 || fd >= fake.next_fd) { return __real_close(fd); }
