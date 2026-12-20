@@ -22,9 +22,11 @@ namespace packetlens {
             check_output(out);
         }
 
-        // Calls handle(frame, packet) for each frame and returns their number.
+        // Saves each frame if there is a writer, calls handle(frame, packet) and returns
+        // the number of frames.
         template <typename Handler>
-        std::size_t for_each_packet(PacketSource& source, std::size_t limit, Handler handle) {
+        std::size_t for_each_packet(PacketSource& source, std::size_t limit, PcapWriter* writer,
+                                    Handler handle) {
             const Decoder decoder;
             RawFrame frame;
             std::size_t count = 0;
@@ -32,6 +34,9 @@ namespace packetlens {
             // Check the limit first: another read could block on a live source.
             while ((limit == 0 || count < limit) && source.receive(frame)) {
                 ++count;
+                if (writer != nullptr) {
+                    writer->write(frame);
+                }
                 handle(frame, decoder.decode(frame));
             }
             return count;
@@ -39,8 +44,8 @@ namespace packetlens {
     }
 
     std::size_t process(PacketSource& source, std::ostream& out, std::size_t limit,
-                        const FormatOptions& options) {
-        const auto count = for_each_packet(source, limit,
+                        const FormatOptions& options, PcapWriter* writer) {
+        const auto count = for_each_packet(source, limit, writer,
             [&](const RawFrame& frame, const DecodedPacket& packet) {
                 out << TextFormatter::format(frame, packet, options) << "\n";
                 check_output(out);
@@ -49,7 +54,8 @@ namespace packetlens {
         return count;
     }
 
-    std::size_t summarize(PacketSource& source, std::ostream& out, std::size_t limit) {
+    std::size_t summarize(PacketSource& source, std::ostream& out, std::size_t limit,
+                          PcapWriter* writer) {
         Statistics statistics;
         FlowTable flows;
         const auto write_summary = [&] {
@@ -59,13 +65,13 @@ namespace packetlens {
 
         std::size_t count = 0;
         try {
-            count = for_each_packet(source, limit,
+            count = for_each_packet(source, limit, writer,
                 [&](const RawFrame& frame, const DecodedPacket& packet) {
                     statistics.add(frame, packet);
                     flows.add(frame, packet);
                 });
         } catch (...) {
-            // A broken file can still contain millions of good packets before the error.
+            // There can be millions of good packets before a broken record or a full disk.
             write_summary();
             throw;
         }

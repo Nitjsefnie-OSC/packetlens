@@ -1,6 +1,11 @@
-#include <packetlens/process.hpp>
-#include <catch2/catch_test_macros.hpp>
+#include "pcap_files.hpp"
 
+#include <packetlens/process.hpp>
+#include <packetlens/capture/pcap_writer.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_exception.hpp>
+
+#include <chrono>
 #include <cstddef>
 #include <ostream>
 #include <sstream>
@@ -12,11 +17,17 @@
 
 using packetlens::FormatOptions;
 using packetlens::PacketSource;
+using packetlens::PcapWriter;
 using packetlens::RawFrame;
 using packetlens::process;
 using packetlens::summarize;
+using packetlens::test::TempFile;
+using packetlens::test::expect_frames;
 
 namespace {
+using Catch::Matchers::Message;
+using namespace std::chrono_literals;
+
 // Returns the given frames in order and counts how it is used.
 class FakeSource : public PacketSource {
 public:
@@ -46,6 +57,21 @@ RawFrame ethernet(std::size_t size) {
     frame.data.at(12) = 0x88;
     frame.data.at(13) = 0xb5;
     return frame;
+}
+
+// Frames that differ in size, time and original length. The second cannot be decoded.
+std::vector<RawFrame> frames_to_save() {
+    std::vector<RawFrame> frames{ethernet(20), RawFrame{}, ethernet(22)};
+    frames[1].data = {0x00, 0x80, 0xff};
+    const std::vector<std::chrono::nanoseconds> times{
+        1700000000s + 123456789ns, 1700000000s + 123456790ns, 1700000001s};
+    const std::vector<std::size_t> original_lengths{20, 60, 1514};
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        frames[i].timestamp = std::chrono::system_clock::time_point{
+            std::chrono::duration_cast<std::chrono::system_clock::duration>(times[i])};
+        frames[i].original_length = original_lengths[i];
+    }
+    return frames;
 }
 
 // Rejects every character, like a full disk with no buffering.
@@ -186,4 +212,73 @@ TEST_CASE("summarize reports output errors", "[process][summary]") {
         std::ostream out(&buffer);
         CHECK_THROWS_AS(summarize(source, out, 0), std::runtime_error);
     }
+}
+
+TEST_CASE("process and summarize save the processed frames unchanged", "[process][summary]") {
+    for (const bool summary : {false, true}) {
+        for (const std::size_t limit : {std::size_t{0}, std::size_t{2}}) {
+            CAPTURE(summary, limit);
+            const auto run = [&](std::ostream& out, PcapWriter* writer) {
+                FakeSource source(frames_to_save());
+                return summary ? summarize(source, out, limit, writer)
+                               : process(source, out, limit, {}, writer);
+            };
+            auto expected = frames_to_save();
+            if (limit != 0) { expected.resize(limit); }
+
+            TempFile file;
+            PcapWriter writer(file.path);
+            writer.open();
+            std::ostringstream out;
+            CHECK(run(out, &writer) == expected.size());
+            writer.close();
+            expect_frames(file.path, expected);
+
+            std::ostringstream out_without_writer;
+            run(out_without_writer, nullptr);
+            CHECK(out.str() == out_without_writer.str());
+        }
+    }
+}
+
+TEST_CASE("process and summarize save the frames before a source error", "[process][summary]") {
+    const auto frames = frames_to_save();
+    FakeSource source(frames);
+    source.throw_on_read = 3;
+    TempFile file;
+    PcapWriter writer(file.path);
+    writer.open();
+    std::ostringstream out;
+    SECTION("process") {
+        CHECK_THROWS_MATCHES(process(source, out, 0, {}, &writer), std::runtime_error,
+                             Message("read failed"));
+    }
+    SECTION("summarize") {
+        CHECK_THROWS_MATCHES(summarize(source, out, 0, &writer), std::runtime_error,
+                             Message("read failed"));
+    }
+    writer.close();
+    expect_frames(file.path, {frames[0], frames[1]});
+}
+
+TEST_CASE("process and summarize keep their output when saving fails", "[process][summary]") {
+    // /dev/full accepts no data, like a full disk. The small frame fits in the buffer of the
+    // writer, so the error appears on the large one.
+    FakeSource source({ethernet(20), ethernet(65536), ethernet(21)});
+    for (auto& frame : source.frames) {
+        frame.original_length = frame.data.size();
+    }
+    PcapWriter writer("/dev/full");
+    writer.open();
+    const auto error = Message("/dev/full: failed to write file");
+    std::ostringstream out;
+    SECTION("process") {
+        CHECK_THROWS_MATCHES(process(source, out, 0, {}, &writer), std::runtime_error, error);
+        CHECK(out.str() == line(20));
+    }
+    SECTION("summarize") {
+        CHECK_THROWS_MATCHES(summarize(source, out, 0, &writer), std::runtime_error, error);
+        CHECK(starts_with_totals(out.str(), "1", "20"));
+    }
+    CHECK(source.reads == 2);
 }

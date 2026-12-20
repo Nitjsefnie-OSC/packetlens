@@ -1,15 +1,14 @@
+#include "../pcap_files.hpp"
+
 #include <packetlens/capture/pcap_source.hpp>
 #include <packetlens/decode/decoder.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
 #include <chrono>
-#include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
 #include <variant>
 
 namespace {
@@ -46,29 +45,14 @@ void record(Bytes& bytes, const Bytes& payload, bool little = true,
     bytes.insert(bytes.end(), payload.begin(), payload.end());
 }
 
-class TempPcap {
+class TempPcap : public packetlens::test::TempFile {
 public:
-    std::string path;
     explicit TempPcap(const Bytes& bytes) {
-        auto pattern = (std::filesystem::temp_directory_path() / "packetlens-pcap-XXXXXX").string();
-        const int fd = ::mkstemp(pattern.data());
-        if (fd == -1) { throw std::runtime_error("cannot create temporary PCAP"); }
-        ::close(fd);
-        path = pattern;
         std::ofstream output(path, std::ios::binary);
         output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         output.close();
-        if (!output) {
-            std::filesystem::remove(path);
-            throw std::runtime_error("cannot write temporary PCAP");
-        }
+        if (!output) { throw std::runtime_error("cannot write temporary PCAP"); }
     }
-    ~TempPcap() {
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
-    }
-    TempPcap(const TempPcap&) = delete;
-    TempPcap& operator=(const TempPcap&) = delete;
 };
 
 void expect_bad_record(const Bytes& bytes) {

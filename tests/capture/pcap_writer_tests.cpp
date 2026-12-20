@@ -1,26 +1,24 @@
-#include <packetlens/capture/pcap_source.hpp>
+#include "../pcap_files.hpp"
+
 #include <packetlens/capture/pcap_writer.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_exception.hpp>
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
 #include <string>
-#include <system_error>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
 namespace {
 using Catch::Matchers::Message;
-using packetlens::PcapSource;
 using packetlens::PcapWriter;
 using packetlens::RawFrame;
+using packetlens::test::TempFile;
+using packetlens::test::expect_frames;
 using Bytes = std::vector<std::uint8_t>;
 using namespace std::chrono_literals;
 
@@ -31,39 +29,6 @@ RawFrame make_frame(Bytes data, std::chrono::nanoseconds elapsed, std::size_t or
     frame.timestamp = std::chrono::system_clock::time_point{
         std::chrono::duration_cast<std::chrono::system_clock::duration>(elapsed)};
     return frame;
-}
-
-class TempFile {
-public:
-    std::string path;
-    TempFile() {
-        auto pattern = (std::filesystem::temp_directory_path() / "packetlens-pcap-XXXXXX").string();
-        const int fd = ::mkstemp(pattern.data());
-        if (fd == -1) { throw std::runtime_error("cannot create temporary file"); }
-        ::close(fd);
-        path = pattern;
-    }
-    ~TempFile() {
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
-    }
-    TempFile(const TempFile&) = delete;
-    TempFile& operator=(const TempFile&) = delete;
-};
-
-void expect_frames(const std::string& path, const std::vector<RawFrame>& expected) {
-    PcapSource source(path);
-    source.open();
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        CAPTURE(i);
-        RawFrame frame;
-        REQUIRE(source.receive(frame));
-        CHECK(frame.data == expected[i].data);
-        CHECK(frame.timestamp == expected[i].timestamp);
-        CHECK(frame.original_length == expected[i].original_length);
-    }
-    RawFrame frame;
-    CHECK_FALSE(source.receive(frame));
 }
 }
 
