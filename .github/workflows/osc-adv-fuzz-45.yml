@@ -1,0 +1,119 @@
+name: OSC fuzz proof
+'on':
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 40-character commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  ten-minutes:
+    name: Ten minutes per target
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      UBSAN_OPTIONS: print_stacktrace=1
+    steps:
+    - name: Check out repository and fmt
+      uses: actions/checkout@v6
+      with:
+        submodules: recursive
+        persist-credentials: false
+        ref: ${{ inputs.target_ref }}
+    - name: Provenance
+      shell: bash
+      run: 'set -euo pipefail
+
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+
+        sha="$(git rev-parse HEAD)"
+
+        printf ''checked-out SHA: %s\n'' "$sha"
+
+        '
+    - name: Configure
+      run: cmake -S . -B cmake-build-fuzz -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DPACKETLENS_FUZZ=ON -DBUILD_TESTING=OFF
+    - name: Build
+      id: build
+      run: cmake --build cmake-build-fuzz --parallel 2
+    - name: Fuzz the decoder
+      working-directory: cmake-build-fuzz/fuzz
+      run: ./decoder_fuzz -max_total_time=600 -timeout=10 -artifact_prefix=decoder- decoder_corpus
+    - name: Fuzz the PCAP reader
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      working-directory: cmake-build-fuzz/fuzz
+      run: ./pcap_source_fuzz -max_total_time=600 -timeout=10 -artifact_prefix=pcap- pcap_source_corpus ../../tests/fixtures
+    - name: Keep the inputs that failed
+      if: ${{ failure() && steps.build.outcome == 'success' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: fuzz-failures
+        path: 'cmake-build-fuzz/fuzz/decoder-*
+
+          cmake-build-fuzz/fuzz/pcap-*
+
+          '
+  failure-path:
+    name: Failure path with a planted crash
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UBSAN_OPTIONS: print_stacktrace=1
+    steps:
+    - name: Check out repository and fmt
+      uses: actions/checkout@v6
+      with:
+        submodules: recursive
+        persist-credentials: false
+        ref: ${{ inputs.target_ref }}
+    - name: Provenance
+      shell: bash
+      run: 'set -euo pipefail
+
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+
+        sha="$(git rev-parse HEAD)"
+
+        printf ''checked-out SHA: %s\n'' "$sha"
+
+        '
+    - name: Plant a crash in the decoder
+      shell: bash
+      run: 'set -euo pipefail
+
+        f=src/packetlens/decode/decoder.cpp
+
+        sed -i ''/Decoder::decode(const RawFrame& frame) const {/a if (frame.data.size() == 60) __builtin_trap();'' "$f"
+
+        git diff --stat
+
+        git diff | cat
+
+        test -n "$(git diff --name-only)"
+
+        '
+    - name: Configure
+      run: cmake -S . -B cmake-build-fuzz -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DPACKETLENS_FUZZ=ON -DBUILD_TESTING=OFF
+    - name: Build
+      id: build
+      run: cmake --build cmake-build-fuzz --parallel 2
+    - name: Fuzz the decoder
+      working-directory: cmake-build-fuzz/fuzz
+      run: ./decoder_fuzz -max_total_time=60 -timeout=10 -artifact_prefix=decoder- decoder_corpus
+    - name: Fuzz the PCAP reader
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      working-directory: cmake-build-fuzz/fuzz
+      run: ./pcap_source_fuzz -max_total_time=60 -timeout=10 -artifact_prefix=pcap- pcap_source_corpus ../../tests/fixtures
+    - name: Keep the inputs that failed
+      if: ${{ failure() && steps.build.outcome == 'success' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: fuzz-failures
+        path: 'cmake-build-fuzz/fuzz/decoder-*
+
+          cmake-build-fuzz/fuzz/pcap-*
+
+          '
+    continue-on-error: true
