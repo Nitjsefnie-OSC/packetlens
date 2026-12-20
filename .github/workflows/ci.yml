@@ -52,3 +52,52 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build-ci --output-on-failure --no-tests=error --timeout 30
+
+  fuzz:
+    name: Ubuntu / Clang / libFuzzer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UBSAN_OPTIONS: print_stacktrace=1
+
+    steps:
+      - name: Check out repository and fmt
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Configure
+        run: >-
+          cmake -S . -B cmake-build-fuzz
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_COMPILER=clang++
+          -DPACKETLENS_FUZZ=ON
+          -DBUILD_TESTING=OFF
+
+      - name: Build
+        id: build
+        run: cmake --build cmake-build-fuzz --parallel 2
+
+      # The prefix names the target in the file name of a saved input.
+      - name: Fuzz the decoder
+        working-directory: cmake-build-fuzz/fuzz
+        run: >-
+          ./decoder_fuzz -max_total_time=60 -timeout=10
+          -artifact_prefix=decoder- decoder_corpus
+
+      - name: Fuzz the PCAP reader
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: cmake-build-fuzz/fuzz
+        run: >-
+          ./pcap_source_fuzz -max_total_time=60 -timeout=10
+          -artifact_prefix=pcap- pcap_source_corpus ../../tests/fixtures
+
+      - name: Keep the inputs that failed
+        if: ${{ failure() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-failures
+          path: |
+            cmake-build-fuzz/fuzz/decoder-*
+            cmake-build-fuzz/fuzz/pcap-*
