@@ -66,6 +66,12 @@ Transport protocol.
 .B length 17
 UDP payload length in bytes.
 .PP
+A TCP line shows the flags, for example
+.BR "flags [S.]" :
+F is FIN, S is SYN, R is RST, P is PSH, a dot is ACK and U is URG.
+Without any of them it shows
+.BR "flags [none]" .
+.PP
 A mark at the end of a line means that the packet was not fully decoded:
 .TP
 .B [truncated]

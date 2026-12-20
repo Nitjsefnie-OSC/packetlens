@@ -51,6 +51,18 @@ namespace {
             fmt::gmtime(time), fractional_us);
     }
 
+    // One letter for each flag, from the lowest bit. ECE and CWR are not shown.
+    std::string format_tcp_flags(std::uint8_t flags) {
+        constexpr std::string_view letters = "FSRP.U";
+        std::string text;
+        for (std::size_t bit = 0; bit < letters.size(); ++bit) {
+            if ((flags & (1u << bit)) != 0) {
+                text += letters[bit];
+            }
+        }
+        return text.empty() ? "none" : text;
+    }
+
     // Each known TCP option as the TCP line shows it.
     struct TcpOptionText {
         std::string operator()(const TcpMss& mss) const {
@@ -122,10 +134,11 @@ namespace {
 
             if (const auto* tcp = std::get_if<TcpInfo>(&packet.transport)) {
                 return fmt::format(
-                    "{} IP {}.{} > {}.{}: TCP, seq {}, ack {}{}",
+                    "{} IP {}.{} > {}.{}: TCP, flags [{}], seq {}, ack {}{}",
                     prefix,
                     source, tcp->source_port,
                     destination, tcp->destination_port,
+                    format_tcp_flags(tcp->flags),
                     tcp->sequence_number,
                     tcp->acknowledgment_number,
                     format_tcp_options(tcp->options)

@@ -218,6 +218,7 @@ void Decoder::decode_ipv4(std::span<const std::uint8_t> data, std::size_t origin
                 }
 
                 tcp.header_length = static_cast<std::uint8_t>(tcp_header_length);
+                tcp.flags = transport[13];
                 // A broken option keeps the ports, the sequence numbers and the options before it.
                 if (!decode_tcp_options(transport, tcp_header_length, tcp.options)) {
                     result.status = DecodeStatus::Malformed;
