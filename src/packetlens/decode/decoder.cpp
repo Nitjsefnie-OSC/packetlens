@@ -2,6 +2,8 @@
 #include <packetlens/detail/byte_utils.hpp>
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 using namespace packetlens;
 
@@ -10,6 +12,84 @@ namespace {
     // the capture was shortened. Otherwise the packet itself is broken.
     DecodeStatus missing_bytes(std::size_t needed, std::size_t original_size) {
         return needed <= original_size ? DecodeStatus::Truncated : DecodeStatus::Malformed;
+    }
+
+    constexpr std::uint8_t kTcpOptionEnd = 0;
+    constexpr std::uint8_t kTcpOptionNop = 1;
+    constexpr std::uint8_t kTcpOptionMss = 2;
+    constexpr std::uint8_t kTcpOptionWindowScale = 3;
+    constexpr std::uint8_t kTcpOptionSackPermitted = 4;
+    constexpr std::uint8_t kTcpOptionTimestamps = 8;
+
+    // The only valid length of an option kind that is decoded, or 0 for other kinds.
+    std::size_t known_option_length(std::uint8_t kind) {
+        switch (kind) {
+            case kTcpOptionMss:
+                return 4;
+            case kTcpOptionWindowScale:
+                return 3;
+            case kTcpOptionSackPermitted:
+                return 2;
+            case kTcpOptionTimestamps:
+                return 10;
+            default:
+                return 0;
+        }
+    }
+
+    // Reads the options between byte 20 and header_length of a TCP header. segment holds the
+    // captured bytes. Returns false for a broken option. A capture that ends inside the options
+    // stops the walk without an error: the packet is already marked as truncated.
+    bool decode_tcp_options(std::span<const std::uint8_t> segment, std::size_t header_length,
+                            std::vector<TcpOption>& options) {
+        std::size_t offset = kMinimumTcpHeaderSize;
+        while (offset < header_length && offset < segment.size()) {
+            const std::uint8_t kind = segment[offset];
+            if (kind == kTcpOptionEnd) {
+                return true;
+            }
+            if (kind == kTcpOptionNop) {
+                ++offset;
+                continue;
+            }
+
+            if (offset + 1 >= header_length) {
+                return false;
+            }
+            if (offset + 1 >= segment.size()) {
+                return true;
+            }
+            // The length includes the kind and length bytes, so below 2 the walk cannot advance.
+            const std::size_t length = segment[offset + 1];
+            const std::size_t expected_length = known_option_length(kind);
+            if (length < 2 || offset + length > header_length ||
+                (expected_length != 0 && length != expected_length)) {
+                return false;
+            }
+            if (offset + length > segment.size()) {
+                return true;
+            }
+
+            switch (kind) {
+                case kTcpOptionMss:
+                    options.push_back(TcpMss{read_u16_be(segment, offset + 2)});
+                    break;
+                case kTcpOptionWindowScale:
+                    options.push_back(TcpWindowScale{segment[offset + 2]});
+                    break;
+                case kTcpOptionSackPermitted:
+                    options.push_back(TcpSackPermitted{});
+                    break;
+                case kTcpOptionTimestamps:
+                    options.push_back(TcpTimestamps{read_u32_be(segment, offset + 2),
+                                                    read_u32_be(segment, offset + 6)});
+                    break;
+                default:
+                    break;
+            }
+            offset += length;
+        }
+        return true;
     }
 }
 
@@ -138,7 +218,11 @@ void Decoder::decode_ipv4(std::span<const std::uint8_t> data, std::size_t origin
                 }
 
                 tcp.header_length = static_cast<std::uint8_t>(tcp_header_length);
-                result.transport = tcp;
+                // A broken option keeps the ports, the sequence numbers and the options before it.
+                if (!decode_tcp_options(transport, tcp_header_length, tcp.options)) {
+                    result.status = DecodeStatus::Malformed;
+                }
+                result.transport = std::move(tcp);
                 result.transport_protocol = TransportProtocol::TCP;
             }
             break;

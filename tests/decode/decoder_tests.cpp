@@ -1,10 +1,14 @@
 #include <packetlens/decode/decoder.hpp>
+#include <packetlens/output/text_formatter.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <string>
 #include <variant>
+#include <vector>
 
 namespace {
 using namespace packetlens;
@@ -524,4 +528,203 @@ TEST_CASE("Decoder reports other reasons before a shortened payload", "[decoder]
     CHECK(icmp.transport_protocol == TransportProtocol::ICMP);
     REQUIRE(has_icmp(icmp));
     CHECK(std::get<IcmpInfo>(icmp.transport).type == 0);
+}
+
+namespace {
+// A TCP packet with these option bytes, padded with zeros (end of list) to a multiple of four,
+// followed by the payload.
+RawFrame tcp_with_options(const std::vector<std::uint8_t>& options,
+                          const std::vector<std::uint8_t>& payload = {}) {
+    const auto header_size = 20 + (options.size() + 3) / 4 * 4;
+    auto frame = tcp(20, header_size);
+    std::copy(options.begin(), options.end(), frame.data.begin() + 54);
+    frame.data.insert(frame.data.end(), payload.begin(), payload.end());
+    write16(frame, 16, static_cast<std::uint16_t>(20 + header_size + payload.size()));
+    return frame;
+}
+
+// Payloads that would read as options, valid or broken, if the walk passed the end of the header.
+const std::vector<std::vector<std::uint8_t>> kPayloads = {
+    {}, {2, 4, 0x05, 0xb4}, {0xfe, 0}, {0xfe, 0xff, 1, 1}, {1, 3, 3, 7}};
+
+const TcpInfo& tcp_info(const DecodedPacket& packet) { return std::get<TcpInfo>(packet.transport); }
+
+// The options of a Linux connection start: mss, sackOK, timestamps, padding, wscale.
+const std::vector<std::uint8_t> kSynOptions = {
+    2, 4, 0x05, 0xb4, 4, 2, 8, 10, 0, 0, 0, 100, 0, 0, 0, 200, 1, 3, 3, 7};
+const std::vector<TcpOption> kSynDecoded = {
+    TcpMss{1460}, TcpSackPermitted{}, TcpTimestamps{100, 200}, TcpWindowScale{7}};
+// Where each option of kSynOptions ends, counted from the start of the options.
+const std::vector<std::size_t> kSynOptionEnds = {4, 6, 16, 20};
+}
+
+TEST_CASE("Decoder reads the TCP options of a connection start", "[decoder][tcp][options]") {
+    // A SYN with a 32-byte header: mss, sackOK, padding, wscale and the end of the list.
+    auto frame = tcp_with_options({2, 4, 0x05, 0xb4, 4, 2, 1, 3, 3, 7, 0, 0});
+    write16(frame, 38, 0); write16(frame, 40, 1);
+    write16(frame, 42, 0); write16(frame, 44, 0);
+    frame.data[47] = 0x02; // SYN
+    const auto packet = decode(frame);
+    CHECK(packet.status == DecodeStatus::Complete);
+    REQUIRE(has_tcp(packet));
+    CHECK(tcp_info(packet).header_length == 32);
+    CHECK(tcp_info(packet).options ==
+          (std::vector<TcpOption>{TcpMss{1460}, TcpSackPermitted{}, TcpWindowScale{7}}));
+    CHECK(TextFormatter::format(frame, packet) ==
+          "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 1, ack 0, "
+          "options [mss 1460, sackOK, wscale 7]");
+
+    for (const auto& payload : kPayloads) {
+        CAPTURE(payload);
+        const auto linux_syn = decode(tcp_with_options(kSynOptions, payload));
+        CHECK(linux_syn.status == DecodeStatus::Complete);
+        REQUIRE(has_tcp(linux_syn));
+        CHECK(tcp_info(linux_syn).header_length == 40);
+        CHECK(tcp_info(linux_syn).options == kSynDecoded);
+    }
+}
+
+TEST_CASE("Decoder reads each known TCP option", "[decoder][tcp][options]") {
+    struct Case { std::vector<std::uint8_t> bytes; TcpOption option; };
+    // Distinct bytes catch a wrong byte order.
+    for (const auto& [bytes, option] : {
+             Case{{2, 4, 0x05, 0xb4}, TcpMss{1460}},
+             Case{{2, 4, 0xff, 0x01}, TcpMss{0xff01}},
+             Case{{3, 3, 7}, TcpWindowScale{7}},
+             Case{{3, 3, 14}, TcpWindowScale{14}},
+             Case{{3, 3, 0xff}, TcpWindowScale{255}},
+             Case{{4, 2}, TcpSackPermitted{}},
+             Case{{8, 10, 0, 0, 0, 100, 0, 0, 0, 200}, TcpTimestamps{100, 200}},
+             Case{{8, 10, 0x81, 0x02, 0x03, 0x04, 0xf5, 0x06, 0x07, 0x08},
+                  TcpTimestamps{0x81020304u, 0xf5060708u}}}) {
+        for (const auto& payload : kPayloads) {
+            CAPTURE(bytes, payload);
+            const auto packet = decode(tcp_with_options(bytes, payload));
+            CHECK(packet.status == DecodeStatus::Complete);
+            REQUIRE(has_tcp(packet));
+            CHECK(tcp_info(packet).options == std::vector<TcpOption>{option});
+            CHECK(tcp_info(packet).source_port == 49153);
+            CHECK(tcp_info(packet).sequence_number == 0x89abcdefu);
+        }
+    }
+}
+
+TEST_CASE("Decoder skips padding, the end of the list and unknown TCP options", "[decoder][tcp][options]") {
+    struct Case { std::vector<std::uint8_t> bytes; std::vector<TcpOption> options; };
+    for (const auto& [bytes, options] : {
+             Case{{1, 1, 1, 1}, {}},
+             Case{{0, 0, 0, 0}, {}},
+             // Nothing after the end of the list is read, not even a broken option.
+             Case{{0, 2, 4, 0x05, 0xb4, 0, 0, 0}, {}},
+             Case{{0, 0xfe, 0, 0}, {}},
+             Case{{1, 2, 4, 0x05, 0xb4, 1, 1, 1}, {TcpMss{1460}}},
+             // Unknown kinds are skipped by their own length, whatever it is.
+             Case{{0xfe, 2, 3, 3, 7, 0}, {TcpWindowScale{7}}},
+             Case{{0xfe, 3, 0xff, 3, 3, 7}, {TcpWindowScale{7}}},
+             Case{{30, 6, 2, 4, 0x05, 0xb4, 2, 4, 0x05, 0xb4}, {TcpMss{1460}}},
+             Case{{5, 10, 1, 2, 3, 4, 5, 6, 7, 8, 4, 2}, {TcpSackPermitted{}}},
+             Case{{0xfe, 4, 0xaa, 0xaa}, {}},
+             Case{{0xfe, 40, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+                   0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+                   0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa}, {}}}) {
+        for (const auto& payload : kPayloads) {
+            CAPTURE(bytes, payload);
+            const auto frame = tcp_with_options(bytes, payload);
+            const auto packet = decode(frame);
+            CHECK(packet.status == DecodeStatus::Complete);
+            REQUIRE(has_tcp(packet));
+            CHECK(tcp_info(packet).options == options);
+            if (options.empty()) {
+                // Without known options the line is the same as without any options.
+                CHECK(TextFormatter::format(frame, packet) ==
+                      "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: "
+                      "TCP, seq 2309737967, ack 4275878552");
+            }
+        }
+    }
+}
+
+TEST_CASE("Decoder reports broken TCP options and keeps the header", "[decoder][tcp][options]") {
+    // Each broken option follows a valid mss, which is kept.
+    for (const auto& broken : std::vector<std::vector<std::uint8_t>>{
+             {0xfe, 0, 0, 0},           // length 0
+             {0xfe, 1, 0, 0},           // length 1
+             {2, 0, 0, 0},              // length 0 of a known kind
+             {4, 1, 0, 0},              // length 1 of a known kind
+             {0xfe, 5, 0, 0},           // past the end of the header
+             {0xfe, 0xff, 0, 0},
+             {8, 10, 0, 0},             // timestamps past the end of the header
+             {1, 1, 1, 2},              // no room for the length
+             {1, 1, 1, 0xfe},
+             {2, 3, 0x05, 0},           // known kinds with a wrong length
+             {2, 5, 0x05, 0xb4, 0, 0, 0, 0},
+             {3, 2, 0, 0},
+             {3, 4, 7, 0},
+             {4, 3, 0, 0},
+             {8, 8, 0, 0, 0, 100, 0, 0},
+             {8, 11, 0, 0, 0, 100, 0, 0, 0, 200, 0, 0}}) {
+        CAPTURE(broken);
+        auto bytes = std::vector<std::uint8_t>{2, 4, 0x05, 0xb4};
+        bytes.insert(bytes.end(), broken.begin(), broken.end());
+        for (const auto original_length : {std::size_t{0}, std::size_t{1514}}) {
+            CAPTURE(original_length);
+            auto frame = tcp_with_options(bytes);
+            frame.original_length = original_length;
+            const auto packet = decode(frame);
+            CHECK(packet.status == DecodeStatus::Malformed);
+            REQUIRE(has_tcp(packet));
+            CHECK(packet.transport_protocol == TransportProtocol::TCP);
+            CHECK(tcp_info(packet).source_port == 49153);
+            CHECK(tcp_info(packet).destination_port == 443);
+            CHECK(tcp_info(packet).sequence_number == 0x89abcdefu);
+            CHECK(tcp_info(packet).acknowledgment_number == 0xfedcba98u);
+            CHECK(tcp_info(packet).options == std::vector<TcpOption>{TcpMss{1460}});
+        }
+    }
+}
+
+TEST_CASE("Decoder keeps TCP options cut by the capture at every position", "[decoder][tcp][options][truncated]") {
+    const auto frame = tcp_with_options(kSynOptions);
+    // The options start after 14 + 20 + 20 bytes.
+    for (std::size_t length = 54; length < frame.data.size(); ++length) {
+        CAPTURE(length);
+        const auto packet = decode(shorten(frame, length));
+        CHECK(packet.status == DecodeStatus::Truncated);
+        REQUIRE(has_tcp(packet));
+        CHECK(tcp_info(packet).source_port == 49153);
+        CHECK(tcp_info(packet).sequence_number == 0x89abcdefu);
+        CHECK(tcp_info(packet).header_length == 40);
+        // Every option captured whole is kept.
+        std::vector<TcpOption> expected;
+        for (std::size_t i = 0; i < kSynDecoded.size(); ++i) {
+            if (54 + kSynOptionEnds[i] <= length) {
+                expected.push_back(kSynDecoded[i]);
+            }
+        }
+        CHECK(tcp_info(packet).options == expected);
+    }
+    const auto complete = decode(shorten(frame, frame.data.size()));
+    CHECK(complete.status == DecodeStatus::Complete);
+    REQUIRE(has_tcp(complete));
+    CHECK(tcp_info(complete).options == kSynDecoded);
+}
+
+TEST_CASE("Decoder finds a broken TCP option once its length is captured", "[decoder][tcp][options][truncated]") {
+    // The broken option starts after an mss, at byte 14 + 20 + 20 + 4.
+    for (const auto& broken : std::vector<std::vector<std::uint8_t>>{
+             {0xfe, 0, 0, 0}, {0xfe, 1, 0, 0}, {0xfe, 5, 0, 0}, {2, 3, 0x05, 0}}) {
+        auto bytes = std::vector<std::uint8_t>{2, 4, 0x05, 0xb4};
+        bytes.insert(bytes.end(), broken.begin(), broken.end());
+        const auto frame = tcp_with_options(bytes);
+        for (std::size_t length = 54; length <= frame.data.size(); ++length) {
+            CAPTURE(broken, length);
+            const auto packet = decode(shorten(frame, length));
+            CHECK(packet.status == (length >= 60 ? DecodeStatus::Malformed : DecodeStatus::Truncated));
+            REQUIRE(has_tcp(packet));
+            CHECK(tcp_info(packet).source_port == 49153);
+            CHECK(tcp_info(packet).sequence_number == 0x89abcdefu);
+            CHECK(tcp_info(packet).options ==
+                  (length >= 58 ? std::vector<TcpOption>{TcpMss{1460}} : std::vector<TcpOption>{}));
+        }
+    }
 }

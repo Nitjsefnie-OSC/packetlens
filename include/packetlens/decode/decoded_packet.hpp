@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <variant>
+#include <vector>
 
 namespace packetlens {
     enum class NetworkProtocol {
@@ -50,6 +51,36 @@ namespace packetlens {
         std::uint16_t total_length;
     };
 
+    /// TCP option kind 2: maximum segment size.
+    class TcpMss {
+    public:
+        std::uint16_t value;
+        bool operator==(const TcpMss&) const = default;
+    };
+
+    /// TCP option kind 3: window scale.
+    class TcpWindowScale {
+    public:
+        std::uint8_t shift;
+        bool operator==(const TcpWindowScale&) const = default;
+    };
+
+    /// TCP option kind 4: selective acknowledgment permitted.
+    class TcpSackPermitted {
+    public:
+        bool operator==(const TcpSackPermitted&) const = default;
+    };
+
+    /// TCP option kind 8: timestamps (RFC 7323).
+    class TcpTimestamps {
+    public:
+        std::uint32_t value;
+        std::uint32_t echo_reply;
+        bool operator==(const TcpTimestamps&) const = default;
+    };
+
+    using TcpOption = std::variant<TcpMss, TcpWindowScale, TcpSackPermitted, TcpTimestamps>;
+
     class TcpInfo {
     public:
         std::uint16_t source_port;
@@ -59,6 +90,9 @@ namespace packetlens {
         std::uint32_t acknowledgment_number;
 
         std::uint8_t header_length;
+
+        /// Known options in header order. Padding, the end of the list and other kinds are skipped.
+        std::vector<TcpOption> options{};
     };
 
     class UdpInfo{

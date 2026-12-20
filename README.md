@@ -9,7 +9,7 @@ header information.
 - Live packet capture from a selected network interface.
 - Classic PCAP 2.4 input with Ethernet frames.
 - Ethernet II and IPv4 header decoding.
-- TCP ports, sequence numbers, and UDP datagram lengths.
+- TCP ports, sequence numbers, options (mss, sackOK, wscale, ts), and UDP datagram lengths.
 - Optional packet count limit.
 
 The current version is `0.2.0`.

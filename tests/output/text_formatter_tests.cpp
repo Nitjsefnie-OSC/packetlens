@@ -199,3 +199,41 @@ TEST_CASE("Formatter optionally shows Ethernet addresses after the timestamp", "
               "00:00:00.000000 [incomplete Ethernet header], captured 42 bytes");
     }
 }
+
+TEST_CASE("Formatter prints known TCP options in header order", "[formatter]") {
+    RawFrame frame;
+    frame.timestamp = std::chrono::system_clock::time_point{};
+    DecodedPacket packet;
+    packet.ethernet = EthernetInfo{};
+    packet.ipv4 = IPv4Info{};
+    packet.ipv4->source = {192, 0, 2, 1};
+    packet.ipv4->destination = {198, 51, 100, 2};
+    const std::string line = "00:00:00.000000 IP 192.0.2.1.49153 > 198.51.100.2.443: TCP, seq 1, ack 0";
+    auto tcp = TcpInfo{49153, 443, 1, 0, 32};
+
+    tcp.options = {TcpMss{1460}, TcpSackPermitted{}, TcpWindowScale{7}};
+    packet.transport = tcp;
+    CHECK(TextFormatter::format(frame, packet) == line + ", options [mss 1460, sackOK, wscale 7]");
+
+    tcp.options = {TcpTimestamps{100, 200}};
+    packet.transport = tcp;
+    CHECK(TextFormatter::format(frame, packet) == line + ", options [ts 100 200]");
+
+    tcp.options = {TcpWindowScale{14}, TcpTimestamps{4294967295u, 2147483648u}, TcpMss{65535}};
+    packet.transport = tcp;
+    CHECK(TextFormatter::format(frame, packet) ==
+          line + ", options [wscale 14, ts 4294967295 2147483648, mss 65535]");
+
+    // The mark follows the options it applies to.
+    tcp.options = {TcpMss{1460}};
+    packet.transport = tcp;
+    packet.status = DecodeStatus::Malformed;
+    CHECK(TextFormatter::format(frame, packet) == line + ", options [mss 1460] [malformed]");
+    packet.status = DecodeStatus::Truncated;
+    CHECK(TextFormatter::format(frame, packet) == line + ", options [mss 1460] [truncated]");
+
+    tcp.options.clear();
+    packet.transport = tcp;
+    packet.status = DecodeStatus::Complete;
+    CHECK(TextFormatter::format(frame, packet) == line);
+}
