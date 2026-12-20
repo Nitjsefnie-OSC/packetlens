@@ -38,6 +38,7 @@ TEST_CASE("CLI accepts an interface with default options", "[cli]") {
     const auto options = parse({"--interface", "eth0"});
     CHECK(options.interface == "eth0");
     CHECK(options.inputFile.empty());
+    CHECK(options.writeFile.empty());
     CHECK(options.packet_count == 0);
     CHECK_FALSE(options.showHelp);
     CHECK_FALSE(options.showVersion);
@@ -70,6 +71,21 @@ TEST_CASE("CLI parses short and long option values", "[cli]") {
         const auto options = parse({"-r", "capture.pcap"});
         CHECK(options.inputFile == "capture.pcap");
         CHECK(options.interface.empty());
+    }
+    SECTION("file output") {
+        CHECK(parse({"-i", "lo", "-w", "out.pcap"}).writeFile == "out.pcap");
+        CHECK(parse({"-i", "lo", "-c", "10", "--write=out.pcap"}).writeFile == "out.pcap");
+        CHECK(parse({"-r", "capture.pcap", "-e", "-w", "out.pcap"}).writeFile == "out.pcap");
+        const auto options = parse({"--write", "out.pcap", "--summary", "--read", "capture.pcap"});
+        CHECK(options.writeFile == "out.pcap");
+        CHECK(options.inputFile == "capture.pcap");
+        CHECK(options.showSummary);
+    }
+    SECTION("the last of repeated values") {
+        const auto options = parse({"-r", "a.pcap", "-w", "b.pcap",
+                                    "-r", "c.pcap", "-w", "d.pcap"});
+        CHECK(options.inputFile == "c.pcap");
+        CHECK(options.writeFile == "d.pcap");
     }
 }
 
@@ -131,6 +147,18 @@ TEST_CASE("CLI rejects invalid option combinations", "[cli]") {
     CHECK_THROWS_AS(parse({"-i", "lo", "-r", "capture.pcap"}), std::invalid_argument);
 }
 
+TEST_CASE("CLI rejects an empty output file name", "[cli]") {
+    const std::string message = "option -w requires a file name";
+    check_invalid_argument({"-i", "lo", "-w", ""}, message);
+    check_invalid_argument({"-r", "capture.pcap", "--write="}, message);
+    check_invalid_argument({"-i", "lo", "-w", "out.pcap", "-w", ""}, message);
+}
+
+TEST_CASE("CLI does not accept an output file instead of a source", "[cli]") {
+    check_invalid_argument({"-w", "out.pcap"},
+                           "no input source specified; use --interface or --read");
+}
+
 TEST_CASE("CLI rejects a summary that could not be shown as asked", "[cli]") {
     check_invalid_argument({"-r", "capture.pcap", "--summary", "--ethernet"},
                            "--summary and --ethernet cannot be used together");
@@ -145,8 +173,8 @@ TEST_CASE("CLI accepts a live summary without a packet limit", "[cli]") {
 TEST_CASE("CLI rejects unknown options and missing option values", "[cli]") {
     CHECK_THROWS_AS(parse({"--unknown"}), std::invalid_argument);
     CHECK_THROWS_AS(parse({"-z"}), std::invalid_argument);
-    for (const auto* option : {"-i", "--interface", "-r", "--read", "-f", "--filter",
-                               "-o", "--output", "-c", "--count"}) {
+    for (const auto* option : {"-i", "--interface", "-r", "--read", "-w", "--write",
+                               "-f", "--filter", "-o", "--output", "-c", "--count"}) {
         CAPTURE(option);
         CHECK_THROWS_AS(parse({"-i", "lo", option}), std::invalid_argument);
     }
@@ -156,6 +184,8 @@ TEST_CASE("CLI reports each option mistake once, with the right message", "[cli]
     check_invalid_argument({"-i"}, "option -i requires a value");
     check_invalid_argument({"--interface"}, "option -i requires a value");
     check_invalid_argument({"-r"}, "option -r requires a value");
+    check_invalid_argument({"-w"}, "option -w requires a value");
+    check_invalid_argument({"--write"}, "option -w requires a value");
     check_invalid_argument({"-c"}, "option -c requires a value");
     check_invalid_argument({"--unknown"}, "unknown option: --unknown");
     check_invalid_argument({"-z"}, "unknown option: -z");

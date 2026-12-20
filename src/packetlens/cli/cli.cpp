@@ -29,6 +29,7 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
     const option longOptions[] = {
         {"interface", required_argument, nullptr, 'i'},
         {"read",      required_argument, nullptr, 'r'},
+        {"write",     required_argument, nullptr, 'w'},
         {"filter",    required_argument, nullptr, 'f'},
         {"output",    required_argument, nullptr, 'o'},
         {"count",     required_argument, nullptr, 'c'},
@@ -42,7 +43,7 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
         {nullptr,     0,                 nullptr,  0}
     };
 
-    constexpr const char* shortOptions = ":i:r:f:o:c:jqesvhV";
+    constexpr const char* shortOptions = ":i:r:w:f:o:c:jqesvhV";
 
     while (true) {
         const int option = getopt_long(
@@ -63,6 +64,13 @@ CliOptions CliParser::parse(int argc, char* argv[]) {
             break;
         case 'r':
             options.inputFile = optarg;
+            break;
+        case 'w':
+            // Ignoring an empty value, such as an unset shell variable, would lose the packets.
+            if (*optarg == '\0') {
+                throw std::invalid_argument("option -w requires a file name");
+            }
+            options.writeFile = optarg;
             break;
         case 'f':
             throw_unsupported_option("--filter");
@@ -169,6 +177,9 @@ void CliParser::printHelp(std::string_view programName)
         << "Input:\n"
         << "  -i, --interface <name>   Capture packets from network interface\n"
         << "  -r, --read <file>        Read packets from PCAP file\n"
+        << "\n"
+        << "Output:\n"
+        << "  -w, --write <file>       Save packets to PCAP file\n"
         << "\n"
         << "Other:\n"
         << "  -c, --count <number>     Stop after N packets (0 = unlimited)\n"

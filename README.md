@@ -8,6 +8,7 @@ header information.
 
 - Live packet capture from a selected network interface.
 - Classic PCAP 2.4 input with Ethernet frames.
+- Saving packets to a PCAP file.
 - Ethernet II and IPv4 header decoding.
 - TCP ports, flags, sequence numbers, options (mss, sackOK, wscale, ts), and UDP datagram lengths.
 - ICMP echo, destination unreachable and time exceeded messages.
@@ -109,10 +110,21 @@ A flow is one direction of a TCP or UDP connection, so a connection with replies
 Original bytes include those that a shortened capture did not store. A live capture prints
 its summary after `--count` packets or when you press Ctrl+C.
 
+Save the packets to a PCAP file while they are shown:
+
+```sh
+sudo ./build/packetlens --interface eth0 --write capture.pcap
+```
+
+The file contains every processed packet, even if it could not be decoded, with its exact time
+and original length. `--write` works with `--summary`, `--count` and `--read` too.
+An existing file is replaced, but not if it is the file given to `--read`: that is an error.
+
 | Option | Description |
 | --- | --- |
 | `-i, --interface <name>` | Network interface to capture from |
 | `-r, --read <file>` | Read Ethernet packets from a classic PCAP file |
+| `-w, --write <file>` | Save the packets to a classic PCAP file |
 | `-c, --count <number>` | Stop after N packets; 0 means unlimited |
 | `-e, --ethernet` | Show source and destination MAC addresses after the timestamp |
 | `-s, --summary` | Show totals and the top 10 flows instead of packets |
@@ -174,7 +186,7 @@ the `fuzz-failures` artifact of that run. The file name starts with `decoder-` o
 
 ## Limitations
 
-- BPF filters, file/JSON output, and quiet/verbose modes are not implemented.
+- BPF filters, text output to a file, JSON output, and quiet/verbose modes are not implemented.
   Their reserved command-line options are rejected with an explicit error.
 - IPv6 and ARP are identified but their headers are not decoded.
 - Packets with VLAN tags are identified only by their EtherType. The headers after

@@ -9,6 +9,7 @@ packetlens \- command-line network packet analyzer
 captures network packets from a specified network interface or reads
 packets from a PCAP capture file.
 It decodes packet headers and displays a textual summary of the packets.
+It can also save the packets to a PCAP file.
 .SH OPTIONS
 .TP
 .BR \-i ", " \-\-interface " " \fIname\fR
@@ -16,6 +17,12 @@ Capture packets from the specified network interface.
 .TP
 .BR \-r ", " \-\-read " " \fIfile\fR
 Read packets from the specified PCAP file.
+.TP
+.BR \-w ", " \-\-write " " \fIfile\fR
+Save the packets to the specified PCAP file, in addition to the normal output.
+Every processed packet is saved, even if it could not be decoded.
+An existing file is replaced, but only after the input was opened.
+The file cannot be the one given to \-\-read, or a link to it.
 .TP
 .BR \-c ", " \-\-count " " \fInumber\fR
 Stop after processing the specified number of packets.
@@ -95,16 +102,20 @@ sudo setcap cap_net_raw+ep /path/to/packetlens
 The specified network interface must exist.
 .SH SIGNALS
 The first SIGINT (Ctrl+C) or SIGTERM stops a live capture cleanly:
-the remaining output is written and the exit status is 0.
+the remaining output is written, the file given to \-\-write is complete,
+and the exit status is 0.
 A second signal of the same kind ends the program at once.
+If the program is ended in another way, for example by Ctrl+C while it reads a
+file, by a second signal, or because the reader of a pipe has stopped, the file
+given to \-\-write can be incomplete.
 .SH EXIT STATUS
 .TP
 .B 0
 Successful execution, including displaying help or version information.
 .TP
 .B 1
-An error occurred, such as invalid command-line arguments or a
-packet capture failure.
+An error occurred, such as invalid command-line arguments, a
+packet capture failure, or a failure to write the output or the PCAP file.
 .SH EXAMPLES
 Capture packets from interface eth0:
 .PP
@@ -121,6 +132,10 @@ Capture 100 packets from interface eth0:
 Capture from interface eth0 until Ctrl+C, then show a summary:
 .PP
 .B packetlens --interface eth0 --summary
+.PP
+Show packets from interface eth0 and save them to a PCAP file:
+.PP
+.B packetlens --interface eth0 --write capture.pcap
 .PP
 Display help:
 .PP

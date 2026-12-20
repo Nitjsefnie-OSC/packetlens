@@ -5,7 +5,8 @@
 
 namespace packetlens {
     /**
-     * @brief Chooses the packet source and runs the processing loop on it
+     * @brief Chooses the packet source and the optional output file, and runs the
+     * processing loop on them
      */
     class Application{
     public:

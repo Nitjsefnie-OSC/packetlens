@@ -8,6 +8,7 @@ namespace packetlens{
     public:
         std::string interface;
         std::string inputFile;
+        std::string writeFile;
 
         std::size_t packet_count{0};
 

@@ -1,0 +1,14 @@
+Packets                        2
+Original bytes               120
+Captured bytes               120
+
+Protocols
+  UDP                          2
+
+Decode results
+  Complete                     2
+
+Top flows by original bytes (2 of 2)
+           Bytes         Packets  Flow
+              60               1  UDP 192.0.2.1.40000 > 198.51.100.2.9000
+              60               1  UDP 192.0.2.1.40001 > 198.51.100.2.9000
